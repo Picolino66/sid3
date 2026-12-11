@@ -74,7 +74,7 @@ import { ProjectsService } from './projects.service';
       </section>
     }
 
-    <section class="card">
+    <section class="card card__body">
       @if (projectContext.isLoading() && projectContext.projects().length === 0) {
         <sid3-skeleton [count]="3" label="Carregando projetos" />
       } @else if (loadError(); as failure) {

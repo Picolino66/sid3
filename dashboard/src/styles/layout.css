@@ -256,6 +256,15 @@
   width: 100%;
 }
 
+/* O router-outlet insere a página como um único filho do grid. */
+.content > router-outlet + * {
+  display: grid;
+  gap: var(--space-5);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-content: start;
+}
+
 .drawer-backdrop {
   display: none;
 }

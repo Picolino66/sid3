@@ -77,6 +77,35 @@
   padding: 1px 5px;
 }
 
+@media (max-width: 1023px) {
+  .shell--rail-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell--rail-collapsed .sidebar {
+    align-items: stretch;
+    padding: var(--space-3);
+  }
+
+  .shell--rail-collapsed .brand__text,
+  .shell--rail-collapsed .project-switch__text,
+  .shell--rail-collapsed .project-switch__chev,
+  .shell--rail-collapsed .nav__label,
+  .shell--rail-collapsed .nav__link > span,
+  .shell--rail-collapsed .user-chip__text,
+  .shell--rail-collapsed .user-chip__chev {
+    display: revert;
+  }
+
+  .shell--rail-collapsed .brand__text,
+  .shell--rail-collapsed .project-switch__text,
+  .shell--rail-collapsed .user-chip__text { display: grid; }
+  .shell--rail-collapsed .nav { justify-items: stretch; }
+  .shell--rail-collapsed .nav__link { justify-content: flex-start; padding: 0 var(--space-2); width: auto; }
+  .shell--rail-collapsed .project-switch,
+  .shell--rail-collapsed .user-chip { justify-content: flex-start; padding: var(--space-2); }
+}
+
 /* ===================== Command Trigger (Topbar) ===================== */
 .cmd-trigger {
   align-items: center;

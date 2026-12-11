@@ -510,6 +510,16 @@ import { ProjectsService } from '../projects/projects.service';
   `,
   styles: [
     `
+      .card { padding: var(--space-5); }
+      .card__head {
+        align-items: flex-start;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+        justify-content: space-between;
+        margin-bottom: var(--space-4);
+      }
+      .card__head > div:first-child { min-width: 0; }
       .launchpad-hero__grid {
         align-items: center;
         display: grid;
@@ -562,6 +572,7 @@ import { ProjectsService } from '../projects/projects.service';
         margin-top: var(--space-2);
       }
       .ov-grid {
+        align-items: start;
         display: grid;
         gap: var(--space-5);
         grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -605,7 +616,7 @@ import { ProjectsService } from '../projects/projects.service';
       .bucket-pills {
         display: grid;
         gap: var(--space-2);
-        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
       }
       .bucket-pill {
         align-items: center;
@@ -634,6 +645,8 @@ import { ProjectsService } from '../projects/projects.service';
         justify-content: space-between;
         padding-bottom: var(--space-2);
       }
+      .activity-item > .cluster { flex: 1; min-width: 0; flex-wrap: nowrap; }
+      .activity-item > .cluster > div { flex: 1; }
       .activity-item:last-child { border-bottom: 0; padding-bottom: 0; }
     `
   ],

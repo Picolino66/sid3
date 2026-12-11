@@ -61,6 +61,8 @@ import { IconComponent } from '../../shared/ui/icon.component';
   `,
   styles: [
     `
+      .card { padding: var(--space-5); }
+      .card__head { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; margin-bottom: var(--space-4); }
       .callback-steps { display: grid; gap: var(--space-2); }
       .callback-step {
         align-items: center;
