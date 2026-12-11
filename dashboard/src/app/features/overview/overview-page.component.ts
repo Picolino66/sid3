@@ -470,7 +470,7 @@ import { ProjectsService } from '../projects/projects.service';
                           {{ opLabel(log.operation) }}
                         </span>
                         <div style="min-width: 0">
-                          <div class="text-sm truncate">
+                          <div class="text-sm truncate" [title]="log.objectKey || log.objectFileName || log.bucketName || 'Operação de projeto'">
                             {{ log.objectKey || log.objectFileName || log.bucketName || 'Operação de projeto' }}
                           </div>
                           <div class="text-xs muted truncate">
@@ -636,17 +636,22 @@ import { ProjectsService } from '../projects/projects.service';
         border-radius: var(--radius-md);
         padding: var(--space-3);
       }
-      .activity-list { display: grid; gap: var(--space-2); }
+      .activity-list { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
       .activity-item {
         align-items: center;
         border-bottom: 1px solid var(--color-line);
-        display: flex;
+        display: grid;
         gap: var(--space-3);
-        justify-content: space-between;
+        grid-template-columns: minmax(0, 1fr) auto;
+        min-width: 0;
         padding-bottom: var(--space-2);
       }
-      .activity-item > .cluster { flex: 1; min-width: 0; flex-wrap: nowrap; }
-      .activity-item > .cluster > div { flex: 1; }
+      .activity-item > .cluster { min-width: 0; flex-wrap: nowrap; }
+      .activity-item > .cluster > div { flex: 1; min-width: 0; }
+      @media (max-width: 480px) {
+        .activity-item { gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
+        .activity-item > .mono { padding-left: var(--space-1); }
+      }
       .activity-item:last-child { border-bottom: 0; padding-bottom: 0; }
     `
   ],
