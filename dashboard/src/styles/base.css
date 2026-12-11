@@ -35,7 +35,9 @@ h1,
 h2,
 h3,
 h4 {
+  font-family: var(--font-display);
   font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
   line-height: var(--leading-tight);
 }
 

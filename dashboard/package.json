@@ -12,7 +12,7 @@
     "start": "ng serve --host localhost --port 4200",
     "lint": "ng build --configuration development",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "test": "../api/node_modules/.bin/tsx --test src/app/core/notifications/notification.service.spec.ts src/app/features/drive/drive-file.presenter.spec.ts src/app/features/share-links/transport-stream-playback.spec.ts",
+    "test": "../api/node_modules/.bin/tsx --test src/app/core/notifications/notification.service.spec.ts src/app/features/drive/drive-file.presenter.spec.ts src/app/features/share-links/transport-stream-playback.spec.ts src/app/core/workspace/workspace-preferences.service.spec.ts src/app/core/transfers/transfer-center.service.spec.ts src/app/core/command/universal-command.service.spec.ts",
     "test:serial": "../api/node_modules/.bin/tsx --test"
   },
   "dependencies": {

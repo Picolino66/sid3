@@ -810,6 +810,13 @@
         "summary": "Added folder download as ZIP (owner 'Meu Drive' and public share links, plus 'download all' of a link): plan built from the Drive index, files streamed one at a time from Google into an archiver ZIP, safe/unique names, Google Docs exported, skipped items listed in a notice file, limits SID3_ZIP_MAX_FILES/SID3_ZIP_MAX_MB, stops on client disconnect.",
         "status": "COMPLETED",
         "artifact": "docs/modules/drive-index/zip-download.md"
+      },
+      {
+        "phase": "F5",
+        "timestamp": "2026-12-11",
+        "summary": "Executed Project Horizon 2027 full-stack reinvention: evolved backend API with project topology graph, enriched overview metrics, pool member weight updates, owner object search/batch-delete/sign-download, enriched operation log joins/filters, and universal search (55 OpenAPI paths, 53 schemas); built SID3 Horizon Design System (Mineral Daylight & Obsidian Telemetry themes, multi-density, 0 color literals outside tokens.css) and reinvented all dashboard pages into Adaptive Infrastructure Studio with Interactive Storage Canvas, Universal Command, Resource Inspector, Transfer Center, Safe In-Memory API Playground, and Live Operations.",
+        "status": "COMPLETED",
+        "artifact": "docs/ux/horizon-2027-architecture.md"
       }
     ]
   },
@@ -872,29 +879,24 @@
     ],
     "gates_failed": [],
     "test_results": {
-      "last_run": "2026-05-24",
+      "last_run": "2026-12-11",
       "commands": [
-        "pnpm security:secrets",
-        "pnpm security:audit",
-        "pnpm contracts:validate",
-        "pnpm --filter @sid3/api exec jest --runInBand",
-        "pnpm --filter @sid3/api typecheck",
-        "pnpm --filter @sid3/api test:coverage",
-        "pnpm --filter @sid3/api build",
-        "pnpm --filter @sid3/dashboard typecheck",
-        "pnpm --filter @sid3/dashboard build"
+        "node scripts/secret-scan.mjs",
+        "node scripts/validate-openapi.mjs",
+        "cd api && pnpm typecheck && pnpm test:coverage && pnpm build",
+        "cd dashboard && pnpm typecheck && pnpm test && pnpm build"
       ],
       "status": "PASS_FOR_F5_LOCAL_QUALITY_BASELINE",
-      "notes": "F5 gate remains incomplete until a real Google OAuth/file-operation smoke test is executed with valid credentials."
+      "notes": "API 32/32 suites (278 tests) and Dashboard 6/6 suites (13 tests) passed; Playwright/browser E2E QA verified all routes in Light/Dark themes and Desktop/Mobile viewports. F5 gate still depends on interactive real-account Google OAuth smoke test."
     },
     "coverage_report": {
-      "last_run": "2026-05-24",
+      "last_run": "2026-12-11",
       "status": "PASS",
       "threshold": 80,
-      "statements": 95.6,
-      "branches": 80.62,
-      "functions": 98.95,
-      "lines": 95.18
+      "statements": 90.9,
+      "branches": 80.85,
+      "functions": 89.73,
+      "lines": 91.13
     },
     "security_report": {
       "last_run": "2026-05-24",

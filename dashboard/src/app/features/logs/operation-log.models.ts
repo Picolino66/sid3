@@ -18,6 +18,12 @@ export type OperationLog = {
   apiKeyId: string | null;
   bucketId: string | null;
   objectId: string | null;
+  bucketName?: string | null;
+  objectKey?: string | null;
+  objectFileName?: string | null;
+  apiKeyName?: string | null;
+  apiKeyPrefix?: string | null;
+  actorType?: 'USER' | 'API_KEY' | 'SYSTEM';
   operation: OperationType;
   status: OperationStatus;
   provider: Provider | null;

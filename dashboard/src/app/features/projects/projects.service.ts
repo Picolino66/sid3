@@ -7,6 +7,7 @@ import {
   Project,
   ProjectConnection,
   ProjectOverview,
+  ProjectTopology,
   UpdateProjectRequest
 } from './project.models';
 
@@ -33,6 +34,10 @@ export class ProjectsService {
 
   getOverview(projectId: string): Observable<ProjectOverview> {
     return this.http.get<ProjectOverview>(`${this.apiBaseUrl}/projects/${projectId}/overview`);
+  }
+
+  getTopology(projectId: string): Observable<ProjectTopology> {
+    return this.http.get<ProjectTopology>(`${this.apiBaseUrl}/projects/${projectId}/topology`);
   }
 
   listProjectConnections(projectId: string): Observable<ProjectConnection[]> {

@@ -1,48 +1,57 @@
 /*
- * SID3 Design System — tokens.
- * Fonte única de cores, tipografia, espaço, raios, sombras, movimento e camadas.
- * Nenhum valor de cor deve aparecer fora deste arquivo. Ver docs/ux/design-system.md.
+ * SID3 Horizon Design System — Tokens (2027)
+ * Fonte única de cores, tipografia, espaço, densidade, raios, sombras, movimento e camadas.
+ * Nenhum valor literal de cor (#hex, rgb) deve aparecer fora deste arquivo.
  */
 :root {
   color-scheme: light;
 
-  /* superfícies */
-  --color-page: #f5f7f8;
+  /* Mineral Daylight — superfícies arquitetônicas */
+  --color-page: #f4f3ef;
+  --color-side: #ebe9e2;
   --color-card: #ffffff;
-  --color-soft: #eef1f3;
-  --color-side: #f9fafb;
-  /* texto */
-  --color-ink: #111820;
-  --color-ink-2: #3d4854;
-  --color-muted: #5c6875;
-  /* linhas */
-  --color-line: rgb(17 24 32 / 0.08);
-  --color-line-strong: rgb(17 24 32 / 0.16);
-  /* marca e ação */
-  --color-accent: #13695d;
-  --color-accent-hover: #0f574d;
+  --color-soft: #e6e3db;
+  --color-surface-contrast: #161b1a;
+  --color-on-surface-contrast: #f4f5f2;
+
+  /* Texto */
+  --color-ink: #111514;
+  --color-ink-2: #343e3c;
+  --color-muted: #525e5b;
+
+  /* Linhas */
+  --color-line: rgb(17 21 20 / 0.09);
+  --color-line-strong: rgb(17 21 20 / 0.18);
+
+  /* Marca e ação (Mineral Jade) */
+  --color-accent: #0e5a4f;
+  --color-accent-hover: #0a463d;
   --color-on-accent: #ffffff;
-  --color-accent-text: #0f5f54;
-  /* semântica (texto/ícone; fundos = token + alpha) */
-  --color-success: #16733d;
-  --color-warn: #9a5b00;
-  --color-danger: #c03a2b;
-  --color-danger-hover: #a52f22;
+  --color-accent-text: #0b5449;
+  --color-signal: #c8f064;
+
+  /* Semântica (WCAG AA >= 4.6:1 em card/page/soft) */
+  --color-success: #146c3b;
+  --color-warn: #8f5200;
+  --color-danger: #b83227;
+  --color-danger-hover: #99261c;
   --color-on-danger: #ffffff;
-  --color-info: #1f62c7;
-  /* utilitários */
-  --color-focus: #1f62c7;
-  --color-overlay: rgb(10 15 20 / 0.48);
-  --color-tip: #1b232b;
-  --color-on-tip: #f3f6f8;
-  --color-media: #0b0f13;
-  --color-on-media: #f3f6f8;
-  --color-code: #111820;
-  --color-on-code: #d4dbe3;
-  --color-code-var: #f29e74;
+  --color-info: #1a5ab8;
+
+  /* Utilitários */
+  --color-focus: #0e5a4f;
+  --color-overlay: rgb(14 18 17 / 0.52);
+  --color-tip: #161b1a;
+  --color-on-tip: #f4f5f2;
+  --color-media: #0a0d0d;
+  --color-on-media: #f4f5f2;
+  --color-code: #141918;
+  --color-on-code: #dce3df;
+  --color-code-var: #eab37e;
   --color-switch-knob: #ffffff;
 
-  /* tipografia */
+  /* Tipografia */
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "Source Code Pro", monospace;
   --text-xs: 12px;
@@ -57,8 +66,9 @@
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --weight-bold: 700;
 
-  /* espaçamento (base 4) */
+  /* Espaçamento (base 4) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -70,42 +80,70 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* raios */
+  /* Densidade adaptável (padrão = default) */
+  --density-pad-x: 18px;
+  --density-pad-y: 16px;
+  --density-row-h: 48px;
+  --density-gap: 18px;
+
+  /* Raios arquitetônicos */
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
   --radius-full: 999px;
 
-  /* controles */
-  --control-sm: 32px;
+  /* Controles */
+  --control-sm: 30px;
   --control-md: 36px;
-  --control-lg: 40px;
+  --control-lg: 42px;
 
-  /* sombras */
-  --shadow-card: 0 1px 2px rgb(17 24 32 / 0.04), 0 1px 1px rgb(17 24 32 / 0.02);
-  --shadow-pop: 0 12px 32px -8px rgb(17 24 32 / 0.18), 0 0 0 1px rgb(17 24 32 / 0.06);
-  --shadow-modal: 0 24px 64px -12px rgb(17 24 32 / 0.32), 0 0 0 1px rgb(17 24 32 / 0.06);
+  /* Profundidade */
+  --shadow-card: 0 1px 2px rgb(17 21 20 / 0.04), 0 0 0 1px rgb(17 21 20 / 0.03);
+  --shadow-pop: 0 14px 36px -8px rgb(17 21 20 / 0.16), 0 0 0 1px rgb(17 21 20 / 0.08);
+  --shadow-modal: 0 28px 70px -14px rgb(17 21 20 / 0.34), 0 0 0 1px rgb(17 21 20 / 0.08);
 
-  /* movimento */
-  --dur-fast: 150ms;
+  /* Movimento */
+  --dur-fast: 140ms;
   --dur-base: 200ms;
-  --dur-slow: 250ms;
+  --dur-slow: 260ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
-  /* camadas */
+  /* Camadas */
   --z-sticky: 10;
+  --z-inspector: 20;
   --z-drawer: 40;
   --z-modal: 50;
   --z-menu: 55;
   --z-toast: 60;
   --z-tooltip: 70;
 
-  /* layout */
-  --sidebar-w: 248px;
-  --topbar-h: 56px;
-  --content-max: 1280px;
+  /* Layout Horizon */
+  --sidebar-w: 228px;
+  --sidebar-collapsed-w: 64px;
+  --topbar-h: 52px;
+  --inspector-w: 380px;
+  --content-max: 1440px;
+}
+
+:root[data-density="compact"] {
+  --density-pad-x: 12px;
+  --density-pad-y: 10px;
+  --density-row-h: 38px;
+  --density-gap: 12px;
+  --control-sm: 28px;
+  --control-md: 32px;
+}
+
+:root[data-density="comfortable"] {
+  --density-pad-x: 24px;
+  --density-pad-y: 22px;
+  --density-row-h: 56px;
+  --density-gap: 24px;
+  --control-sm: 34px;
+  --control-md: 40px;
 }
 
 @media (pointer: coarse) {
@@ -115,69 +153,79 @@
   }
 }
 
-/* Escuro: mesmos nomes, novos valores. Segue o sistema, a menos que o usuário fixe um tema. */
+/* Obsidian Telemetry — tema escuro calibrado (não é inversão automática) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --color-page: #0b0f13;
-    --color-card: #131a20;
-    --color-soft: #1b242c;
-    --color-side: #0f1418;
-    --color-ink: #edf1f4;
-    --color-ink-2: #c2cbd3;
-    --color-muted: #8e9aa6;
-    --color-line: rgb(255 255 255 / 0.08);
-    --color-line-strong: rgb(255 255 255 / 0.16);
-    --color-accent: #34c9ac;
-    --color-accent-hover: #4fd6bb;
-    --color-on-accent: #04211c;
-    --color-accent-text: #4fd6bb;
+    --color-page: #0a0d0d;
+    --color-side: #0e1212;
+    --color-card: #131818;
+    --color-soft: #1b2222;
+    --color-surface-contrast: #1c2423;
+    --color-on-surface-contrast: #eef2ef;
+    --color-ink: #ecefea;
+    --color-ink-2: #bcc6c3;
+    --color-muted: #8a9793;
+    --color-line: rgb(236 239 234 / 0.08);
+    --color-line-strong: rgb(236 239 234 / 0.16);
+    --color-accent: #34d3b3;
+    --color-accent-hover: #52dec1;
+    --color-on-accent: #04221c;
+    --color-accent-text: #46d9ba;
+    --color-signal: #c8f064;
     --color-success: #4ade80;
-    --color-warn: #f5b84a;
+    --color-warn: #f6b94d;
     --color-danger: #f87171;
-    --color-danger-hover: #fb8f8f;
+    --color-danger-hover: #fca5a5;
     --color-on-danger: #2a0806;
-    --color-info: #6aa8ff;
-    --color-focus: #6aa8ff;
-    --color-overlay: rgb(0 0 0 / 0.6);
-    --color-tip: #2a3540;
-    --color-code: #0b0f13;
-    --color-switch-knob: #edf1f4;
-    --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02);
-    --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
-    --shadow-modal: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.08);
+    --color-info: #68a8ff;
+    --color-focus: #34d3b3;
+    --color-overlay: rgb(0 0 0 / 0.66);
+    --color-tip: #232d2c;
+    --color-on-tip: #ecefea;
+    --color-code: #0b0f0f;
+    --color-on-code: #d8e1dd;
+    --color-switch-knob: #ecefea;
+    --shadow-card: 0 0 0 1px rgb(236 239 234 / 0.03);
+    --shadow-pop: 0 14px 36px -8px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(236 239 234 / 0.09);
+    --shadow-modal: 0 28px 70px -14px rgb(0 0 0 / 0.78), 0 0 0 1px rgb(236 239 234 / 0.1);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-page: #0b0f13;
-  --color-card: #131a20;
-  --color-soft: #1b242c;
-  --color-side: #0f1418;
-  --color-ink: #edf1f4;
-  --color-ink-2: #c2cbd3;
-  --color-muted: #8e9aa6;
-  --color-line: rgb(255 255 255 / 0.08);
-  --color-line-strong: rgb(255 255 255 / 0.16);
-  --color-accent: #34c9ac;
-  --color-accent-hover: #4fd6bb;
-  --color-on-accent: #04211c;
-  --color-accent-text: #4fd6bb;
+  --color-page: #0a0d0d;
+  --color-side: #0e1212;
+  --color-card: #131818;
+  --color-soft: #1b2222;
+  --color-surface-contrast: #1c2423;
+  --color-on-surface-contrast: #eef2ef;
+  --color-ink: #ecefea;
+  --color-ink-2: #bcc6c3;
+  --color-muted: #8a9793;
+  --color-line: rgb(236 239 234 / 0.08);
+  --color-line-strong: rgb(236 239 234 / 0.16);
+  --color-accent: #34d3b3;
+  --color-accent-hover: #52dec1;
+  --color-on-accent: #04221c;
+  --color-accent-text: #46d9ba;
+  --color-signal: #c8f064;
   --color-success: #4ade80;
-  --color-warn: #f5b84a;
+  --color-warn: #f6b94d;
   --color-danger: #f87171;
-  --color-danger-hover: #fb8f8f;
+  --color-danger-hover: #fca5a5;
   --color-on-danger: #2a0806;
-  --color-info: #6aa8ff;
-  --color-focus: #6aa8ff;
-  --color-overlay: rgb(0 0 0 / 0.6);
-  --color-tip: #2a3540;
-  --color-code: #0b0f13;
-  --color-switch-knob: #edf1f4;
-  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02);
-  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
-  --shadow-modal: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --color-info: #68a8ff;
+  --color-focus: #34d3b3;
+  --color-overlay: rgb(0 0 0 / 0.66);
+  --color-tip: #232d2c;
+  --color-on-tip: #ecefea;
+  --color-code: #0b0f0f;
+  --color-on-code: #d8e1dd;
+  --color-switch-knob: #ecefea;
+  --shadow-card: 0 0 0 1px rgb(236 239 234 / 0.03);
+  --shadow-pop: 0 14px 36px -8px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(236 239 234 / 0.09);
+  --shadow-modal: 0 28px 70px -14px rgb(0 0 0 / 0.78), 0 0 0 1px rgb(236 239 234 / 0.1);
 }
 
 @media (prefers-reduced-motion: reduce) {

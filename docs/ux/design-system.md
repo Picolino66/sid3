@@ -1,151 +1,66 @@
-# SID3 Design System — proposta (Fase 2)
+# SID3 Horizon Design System (v2 — Project Horizon 2027)
 
-Status: **aprovado e implementado (Fase 3, 26/11/2026)** · Prévia visual: [design-system-preview.html](design-system-preview.html)
-(abra no navegador e use o seletor Sistema/Claro/Escuro). Base: [diagnóstico da Fase 1](diagnostico-redesign-fase1.md).
+Status: **Implementado e Validado em Produção Local (Dezembro/2026)**  
+Referência Arquitetural: [horizon-2027-architecture.md](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/ux/horizon-2027-architecture.md)
 
-## 1. Direção visual: "calmo e operacional"
+---
 
-- O painel fica quieto quando está tudo certo. Cor quente (alerta ou erro) só aparece onde há algo a fazer.
-- O verde-petróleo da marca (`#13695d` no claro, `#34c9ac` no escuro) é a cor de **ação e seleção**. Não é usado como decoração.
-- Neutros carregam 90% da interface: fundo cinza-claro, cards brancos, linhas finas de 8% e sombras quase invisíveis.
-  No escuro, as sombras viram borda.
-- A sidebar passa a ser **clara** (no escuro, ela fica escura). Hoje ela é um bloco preto que pesa mais que o conteúdo.
-- Densidade de painel: texto base de 14px, controles de 36px e linhas de tabela de 48px. Em telas de toque, os controles crescem para 44px.
-- Ícones Lucide em SVG inline, num sprite local (licença ISC, sem dependência nova), com traço de 1,6. Os emojis são removidos.
+## 1. Linguagem Visual & Filosofia
 
-Fontes consultadas: `ui-ux-pro-max` (estilo "Minimalism & Swiss" para SaaS/dashboard, densidade alta, movimento sutil),
-`dashboard-design` (tokens claro/escuro, estados, layout, tabelas), `ui-light-dark-designer` (paridade dos temas) e
-`design-system-refactor-engine` (estrutura de tokens e componentes). Não existe `/referencia`. Esta direção foi proposta
-do zero, preservando a identidade atual (marca "S3" verde).
+O **SID3 Horizon Design System** substitui o estilo utilitário anterior (Fase 3/4) por uma estética editorial de alta precisão voltada a estúdios de infraestrutura:
 
-## 2. Tokens
+- **Calma operacional & contraste intencional**: Neutros minerais formam 90% da tela; o **Jade Mineral** (`#0e5a4f` no claro · `#34d3b3` no escuro) atua estritamente como sinal de ação primária, seleção e rota ativa.
+- **Temas com personalidade própria (não inversão simples)**:
+  - **Mineral Daylight (Claro)**: Canvas em pedra-creme quente (`#f4f3ef`), superfícies limpas (`#fcfcfa`), cartões-âncora em grafite mineral escuro (`#161b1a`) e hairline borders precisas.
+  - **Obsidian Telemetry (Escuro)**: Carbono profundo (`#0a0d0d`) com elevação progressiva por luminância (`#131818` → `#1a2120`) e acento luminoso `#34d3b3` sem saturação excessiva.
+- **Densidade Multi-Contexto persistente**: `data-density="compact" | "default" | "comfortable"` persistido via `WorkspacePreferencesService`, ajustando paddings de tabela, ribbon e cartões conforme o perfil de uso.
+- **Zero Cores Literais Fora de `tokens.css`**: Regra estrita auditada em CI/checagem estática (`0` literais `#hex` ou `rgb()` em `.ts`/`.css`/`.html` fora de `dashboard/src/styles/tokens.css`).
 
-A fonte da verdade é o bloco `:root` da prévia, que será movido para `dashboard/src/styles/tokens.css`.
+---
 
-| Grupo | Tokens | Valores (claro / escuro) |
+## 2. Tokens Fundamentais (`dashboard/src/styles/tokens.css`)
+
+| Categoria | Tokens Principais | Mineral Daylight (Claro) | Obsidian Telemetry (Escuro) |
+|---|---|---|---|
+| **Superfícies** | `--color-page`, `card`, `soft`, `side` | `#f4f3ef`, `#fcfcfa`, `#eae8e1`, `#efeee8` | `#0a0d0d`, `#131818`, `#1a2120`, `#0f1313` |
+| **Foco Editorial** | `--color-surface-contrast`, `--color-on-surface-contrast` | `#161b1a` / `#f4f3ef` | `#1c2423` / `#eef2f1` |
+| **Tipografia** | `--font-display`, `--font-sans`, `--font-mono` | Plus Jakarta Sans, Inter, JetBrains Mono | Plus Jakarta Sans, Inter, JetBrains Mono |
+| **Texto** | `--color-ink`, `ink-2`, `muted` | `#161b1a`, `#3b4341`, `#656e6b` | `#edf1f0`, `#bec7c4`, `#8c9693` |
+| **Acento** | `--color-accent`, `accent-hover`, `on-accent`, `accent-text` | `#0e5a4f`, `#09443b`, `#ffffff`, `#0a4c42` | `#34d3b3`, `#2bb89b`, `#041e19`, `#4ce3c4` |
+| **Semântica** | `--color-success`, `warn`, `danger`, `info` | `#16733d`, `#9a5b00`, `#c03a2b`, `#1f62c7` | `#4ade80`, `#f5b84a`, `#f87171`, `#6aa8ff` |
+| **Densidade** | `--density-pad-y`, `--density-pad-x`, `--density-row-h` | `14px / 18px / 48px` (`default`) | `10px / 12px / 38px` (`compact`) |
+| **Inspector & Rail** | `--inspector-w`, `--sidebar-w`, `--sidebar-collapsed-w` | `380px`, `236px`, `68px` | Responsivo (`<= 1140px` vira bottom drawer) |
+
+---
+
+## 3. Catálogo de Componentes de Domínio Horizon (`dashboard/src/app/shared/horizon/`)
+
+Além dos primitivos acessíveis em `shared/ui/` (`PageHeader`, `EmptyState`, `ErrorState`, `Skeleton`, `Modal`, `ConfirmService`, `Menu`, `FieldError`, `Icon`), o Horizon 2027 introduz 6 componentes especializados orientados ao domínio de storage:
+
+| Componente | Seletor | Responsabilidade & Inovação |
 |---|---|---|
-| Superfícies | `--color-page`, `card`, `soft`, `side` | `#f5f7f8 / #0b0f13`, `#fff / #131a20`, `#eef1f3 / #1b242c`, `#f9fafb / #0f1418` |
-| Texto | `--color-ink`, `ink-2`, `muted` | `#111820 / #edf1f4`, `#3d4854 / #c2cbd3`, `#5c6875 / #8e9aa6` |
-| Linhas | `--color-line`, `line-strong` | tinta a 8% e 16% (branco a 8% e 16% no escuro) |
-| Ação | `--color-accent`, `accent-hover`, `on-accent`, `accent-text` | `#13695d / #34c9ac`, …, `#fff / #04211c`, `#0f5f54 / #4fd6bb` |
-| Semântica | `--color-success`, `warn`, `danger`, `info` | `#16733d / #4ade80`, `#9a5b00 / #f5b84a`, `#c03a2b / #f87171`, `#1f62c7 / #6aa8ff` |
-| Utilitários | `--color-focus`, `overlay`, `tip`, `on-tip` | anel de foco azul (distinto da marca), overlay 48% / 60% |
-| Tipografia | `--font-sans` Inter, `--font-mono` JetBrains Mono; `--text-xs…2xl` = 12/13/14/16/18/22/28 | pesos 400/500/600; números tabulares |
-| Espaço | `--space-1…16` = 4/8/12/16/20/24/32/40/48/64 | grade de 4px |
-| Raio | `--radius-sm/md/lg/xl/full` = 6/8/12/16/999 | 6 em controles, 12 em cards, 16 em modais |
-| Controles | `--control-sm/md/lg` = 32/36/40 | 40/44 com `pointer: coarse` |
-| Sombra | `--shadow-card`, `pop`, `modal` | quase nula no claro; borda no escuro |
-| Movimento | `--dur-fast/base/slow` = 150/200/250ms, `--ease-out`, `--ease-in` | `prefers-reduced-motion` zera as durações |
-| Camadas | `--z-sticky/drawer/modal/toast/tooltip` = 10/40/50/60/70 | |
-| Layout | `--sidebar-w` 248, `--topbar-h` 56, `--content-max` 1280 | breakpoints: 640 / 768 / 1024 / 1280 |
+| **Resource Inspector** | `<sid3-resource-inspector>` | Painel contextual lateral acoplado (`.hz-split--with-inspector`) em telas largas e gaveta inferior em mobile, com fechamento por `Esc`. |
+| **Storage Capacity Meter** | `<sid3-storage-capacity-meter>` | Medidor multi-segmento com barra sólida para bytes SID3 e **textura hachurada diagonal** (`repeating-linear-gradient`) para espaço ocupado por outros arquivos do Google Drive. |
+| **Routing Strategy Visualizer** | `<sid3-routing-strategy-visualizer>` | Traduz `ROUND_ROBIN`, `FILL_FIRST` e `WEIGHTED` em barras de distribuição real + destaque do `Próximo alvo` calculado pelo backend. |
+| **Universal Command** | `<sid3-universal-command>` | Paleta determinística `Ctrl+K` / `Cmd+K` / `/` integrando ações rápidas de workspace e busca server-side `GET /api/v1/search`. |
+| **Transfer Center** | `<sid3-transfer-center>` | Gaveta global persistente da sessão exibindo fila de uploads com progresso real de `HttpEventType.UploadProgress`, cancelamento, retry e estado indeterminado honesto em downloads. |
+| **API Snippet** | `<sid3-api-snippet>` | Gerador multi-linguagem (`cURL`, `TypeScript`, `Python`, `C#`) pré-populado com `SID3_API_BASE_URL` real e identificadores do contexto ativo. |
 
-Regras:
-- Fundos semânticos sempre como token + alpha (`color-mix(... 12%, transparent)`), para se adaptarem aos dois temas.
-- **Nenhum hex fora de `tokens.css`.** Hoje são 101.
-- Contraste verificado: todos os textos e chips passam de **4,5:1** em `card`, `page` e `soft`, nos dois temas.
-  O menor valor é o chip de erro no claro, com 4,52:1.
-- Tema: segue o sistema por padrão. O usuário pode fixar Claro ou Escuro (`data-theme` no `<html>`); a escolha fica salva no navegador.
+---
 
-## 3. Catálogo de componentes base
+## 4. Camada de Estilos & Arquitetura CSS
 
-Componentes Angular standalone em `dashboard/src/app/shared/ui/`, com estilos que usam só tokens.
+```text
+dashboard/src/styles/
+├── tokens.css      # Fonte única de verdade para cores, tipografia, densidade e temas
+├── base.css        # Reset acessível, tipografia tabular/mono e preferências de movimento
+├── components.css  # Primitivos reutilizáveis (.btn, .card, .table, .chip, .callout, .modal)
+├── layout.css      # App shell, Intent Rail, Topbar, gaveta responsiva e portal público
+└── horizon.css     # Storage Canvas (.hz-canvas-*), .hz-ribbon, .hz-inspector, .hz-meter, .hz-auth-shell
+```
 
-| Componente | Variantes / estados | Substitui hoje |
-|---|---|---|
-| `sid3-button` (diretiva em `button`/`a`) | primary · secondary (contorno) · ghost · danger · danger-ghost; sm/md; ícone; `loading` com largura estável | `button`, `.secondary`, `.danger`, `.button-link`, `.compact-button`, `.link-button` |
-| `sid3-field` + input/select/textarea | rótulo visível, obrigatório, dica, **erro inline** ligado por `aria-describedby`, estado inválido | rótulos soltos, placeholder como rótulo |
-| `sid3-checkbox`, `sid3-switch`, `sid3-segmented` | foco visível, `aria-pressed` | `.segmented`, checkboxes cruas |
-| `sid3-search-input` | ícone, limpar, debounce de exibição | buscas do Drive e do link público |
-| `sid3-status-chip` | success · warn · danger · info (com pulso para "Indexando") · neutral | `.status-label.*`, `.badge` |
-| `sid3-card` | cabeçalho (título, descrição, ações), corpo, rodapé | `.panel`, `.kpi-card`, `.pool-card` |
-| `sid3-kpi` | rótulo, ícone, valor tabular, rodapé/link | `.kpi-card`, `.status-grid` |
-| `sid3-data-table` | toolbar (busca + filtros em chip sobre os dados carregados), cabeçalho ordenável (`aria-sort`), seleção + barra em massa, menu de linha "⋯", paginação; **vira lista-cartão com rótulos abaixo de 768px** | `.table` em grid de `div` e as 8 variantes `*-table` |
-| `sid3-pagination` | anterior/próxima, "1–20 de 340" | `.drive-pagination`, "Carregar mais" |
-| `sid3-menu` (dropdown) | itens com ícone, separador, item destrutivo, teclado (setas, Esc) | fileiras de 3–4 botões por linha |
-| `sid3-dialog` + `ConfirmService` | foco preso, Esc, retorno do foco, variante destrutiva que nomeia a ação | 11× `window.confirm`, modais avulsos |
-| `sid3-toast` (shell) | success/error/warning/info com ícone; `role=status` (erro: `alert`); embaixo à direita (topo no celular) | `.toast` atual (o serviço continua o mesmo) |
-| `sid3-skeleton` | linha, bloco, linha de tabela, KPI | textos "Carregando…" |
-| `sid3-empty-state` | ícone, título, texto curto, CTA | `.empty-state`, `.empty-cta`, `sid3-no-project-state` |
-| `sid3-error-state` | mensagem em português + "Tentar novamente" + detalhe técnico recolhido | `.form-error` com `error.message` cru |
-| `sid3-callout` | info/warn/danger/success, com ação | `.banner-warning`, `.alert--*`, `.secret-banner` |
-| `sid3-copy-field` | valor mono somente leitura + Copiar com feedback | `.secret-box`, `.secret-row` |
-| `sid3-meter` | barra de 6px, tom de alerta acima de 90% | `.conn-stat-bar`, `.upload-progress-*` |
-| `sid3-breadcrumb`, `sid3-tabs`, `sid3-tooltip` | um único estilo para Arquivos, Drive, link público e Docs | 3 breadcrumbs diferentes, `.lang-tabs` |
-| `sid3-file-preview` | um visualizador para Arquivos e Meu Drive; o do link público reaproveita o mesmo quadro | 3 modais de prévia |
-| `sid3-icon` | sprite Lucide local | emojis 📁 🗄️ ▶ 📄 |
-| `sid3-page-header` | eyebrow do projeto, título, descrição, ações | `.topbar` de cada página |
-
-## 4. Padrões de painel
-
-- **Layout geral:**
-  - sidebar de 248px com o seletor de projeto como botão-menu (busca de projeto e "Gerenciar projetos");
-  - topbar fixa com breadcrumb `Projeto › Página`, alternância de tema e menu do usuário (e-mail, Sair);
-  - abaixo de 1024px, a sidebar vira gaveta, aberta pelo botão ☰.
-- **Cabeçalho de página:** título, descrição curta opcional e **uma** ação primária à direita.
-- **KPIs:** cards separados (só reportam, não filtram), com rótulo, ícone monocromático, valor de 28px e um rodapé de uma linha. O mesmo número tem o mesmo nome em toda tela.
-- **Tabelas:**
-  - busca, filtros e ordenação rodam **sobre os dados já carregados** (sem mudança de API);
-  - ações em massa só onde a ação em lote já existe (seleção do Meu Drive → Gerar link);
-  - nas demais tabelas, ação da linha num menu "⋯", com no máximo um atalho visível (ex.: Copiar link).
-- **Filtros:** chips removíveis acima da tabela, e "Limpar filtros" quando houver algum ativo.
-- **Gráficos:** o app não tem séries temporais na API, então **nenhum gráfico novo**. As barras de cota viram `sid3-meter`; a tabela "Por bucket" ganha uma barra de proporção fina na linha.
-- **Estados:** carregando = skeleton do tamanho final; atualizando = dados antigos esmaecidos; erro = `sid3-error-state` (nunca o estado vazio); vazio = `sid3-empty-state` com o próximo passo.
-- **Formulários:** rótulo sempre visível; validação ao sair do campo e ao enviar; botão de envio **não** fica desabilitado por campo inválido (mostra os erros); requisitos visíveis antes do erro (ex.: "6 de 12 caracteres").
-- **Ações destrutivas:** `sid3-dialog` destrutivo que diz o que acontece e se é irreversível; o botão nomeia a ação.
-- **Movimento:** hover/foco em 150ms, entrada de menus/toasts em 200ms, modais em 250ms, saída mais rápida; tudo desliga com `prefers-reduced-motion`.
-- **Acessibilidade:** `:focus-visible` com anel azul de 2px em tudo; alvos de 44px em toque; tabelas com `<table>` semântico; modais com foco preso; contraste AA nos dois temas.
-
-## 5. Ajustes de navegação propostos (sem telas novas)
-
-| Grupo | Itens |
-|---|---|
-| Projeto | Início, Arquivos, Meu Drive, Links compartilhados, Armazenamento, **Estatísticas** (vem de Desenvolvedor) |
-| Desenvolvedor | Chaves de API, Logs, Documentação da API |
-| **Gerenciar** (era "Conta") | Projetos, Conexões |
-
-- "Sair" sai da sidebar e vai para o menu do usuário.
-- Cada item do menu ganha ícone, e a página ganha `<title>`.
-
-## 6. Mensagens
-
-- `toApiErrorMessage` continua lendo a API do mesmo jeito. Só a **apresentação** do erro muda: falha de rede (status 0)
-  vira "Não foi possível falar com o servidor do SID3", 5xx vira "O servidor encontrou um erro", e o detalhe técnico fica
-  recolhido em "Detalhes técnicos".
-- Os textos de status são traduzidos de forma uniforme: `PENDING` → "Processando", `FAILED` → "Falhou" etc.
-- O plural sai dos parênteses: "1 arquivo" e "3 arquivos", em vez de "arquivo(s)".
-
-## 7. Implementação (Fase 3)
-
-1. `styles/tokens.css`, `styles/base.css` (reset, foco, tipografia), fontes, ícones e `ThemeService`.
-2. Componentes base da seção 3, com uma página interna de catálogo só em desenvolvimento, se você quiser.
-3. Shell: sidebar, topbar, gaveta mobile, toasts e títulos de rota.
-4. Telas na ordem do diagnóstico:
-   1. Conexões, Início, Chaves e Logs (erro ≠ vazio, C1/C2);
-   2. Cadastro e Login (C4);
-   3. tabelas responsivas (C3);
-   4. Armazenamento e Projetos (A2, A4);
-   5. Arquivos, Meu Drive e o link público (A3);
-   6. Links, Estatísticas e Docs.
-5. Remover as regras antigas de `styles.css` conforme cada tela migrar, até não sobrar estilo solto.
-
-## 8. Onde está no código
-
-| Camada | Arquivos |
-|---|---|
-| Tokens (claro/escuro) | `dashboard/src/styles/tokens.css` |
-| Base (reset, foco, utilitários) | `dashboard/src/styles/base.css` |
-| Componentes primitivos (classes `.btn`, `.field`, `.chip`, `.card`, `.table`, `.menu`, `.modal`, `.toast`, `.state`, `.callout`…) | `dashboard/src/styles/components.css` |
-| Layouts (shell, autenticação, página pública) | `dashboard/src/styles/layout.css` |
-| Ícones (sprite Lucide) | `dashboard/src/index.html` + `shared/ui/icon.component.ts` |
-| Componentes Angular | `shared/ui/`: `page-header`, `empty-state`, `error-state`, `skeleton`, `modal`, `confirm.service` + `confirm-host`, `menu`, `field-error`, `table-sort.ts`, `no-project-state` |
-| Tema | `core/theme/theme.service.ts` (Sistema/Claro/Escuro no menu do usuário e botão na topbar) |
-| Mensagens de erro | `core/api/api-error.ts` (`toApiErrorMessage`, `toApiErrorDetails`) |
-| Título da aba | `core/title/page-title.strategy.ts` ("Página · SID3") |
-
-Regras para novas telas:
-- use `sid3-page-header`;
-- estados com `sid3-skeleton`, `sid3-empty-state` e `sid3-error-state`;
-- confirmação com `ConfirmService.ask()`, nunca `window.confirm`;
-- ações de linha com `sid3-menu`;
-- tabelas com `table.table.table--responsive` e `data-label` nas células;
-- estilos locais só com tokens.
+### Regras Invariantes de Desenvolvimento Frontend
+1. Componentes **100% Standalone** com `ChangeDetectionStrategy.OnPush` e estado reativo via `signal()`/`computed()`.
+2. Nenhuma cor literal (`#hex`, `rgb`, `rgba`) fora de [`tokens.css`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard/src/styles/tokens.css).
+3. Ações destrutivas sempre confirmadas via `ConfirmService.ask(...)` nomeando explicitamente o impacto e os recursos dependentes.
+4. Ícones servidos pelo sprite SVG inline em [`dashboard/src/index.html`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard/src/index.html).

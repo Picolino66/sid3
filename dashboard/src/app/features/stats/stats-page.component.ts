@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { finalize } from 'rxjs';
 import { toApiErrorDetails, toApiErrorMessage } from '../../core/api/api-error';
 import { ProjectContextService } from '../../core/project-context/project-context.service';
+import { StorageCapacityMeterComponent } from '../../shared/horizon/storage-capacity-meter.component';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { ErrorStateComponent } from '../../shared/ui/error-state.component';
 import { connectionStatusLabel, connectionStatusTone, formatBytes, formatCount, initials, plural } from '../../shared/ui/format';
@@ -16,43 +18,57 @@ import { StatsService } from './stats.service';
 
 type BucketSortKey = 'name' | 'size' | 'count';
 
-function usagePercent(used: string, total: string): number {
-  const usedN = Number(used);
-  const totalN = Number(total);
-  if (totalN === 0) return 0;
-  return Math.min(100, Math.round((usedN / totalN) * 100));
-}
-
 @Component({
   selector: 'sid3-stats-page',
-  imports: [EmptyStateComponent, ErrorStateComponent, IconComponent, NoProjectStateComponent, PageHeaderComponent, SkeletonComponent],
+  imports: [
+    RouterLink,
+    RouterLinkActive,
+    EmptyStateComponent,
+    ErrorStateComponent,
+    IconComponent,
+    NoProjectStateComponent,
+    PageHeaderComponent,
+    SkeletonComponent,
+    StorageCapacityMeterComponent
+  ],
   template: `
-    <sid3-page-header title="Estatísticas" description="Quanto este projeto guarda, em quais contas e em quais buckets.">
+    <sid3-page-header
+      title="Telemetria de Capacidade"
+      description="Distribuição de bytes entre contas Google Drive físicas e buckets virtuais do projeto."
+    >
       @if (selectedProjectId()) {
-        <button class="btn" type="button" [disabled]="isLoading()" (click)="reload()">
-          <sid3-icon name="refresh" [spin]="isLoading()" />{{ isLoading() ? 'Atualizando...' : 'Atualizar' }}
+        <button class="btn" type="button" [disabled]="isLoading()" (click)="reload(false)">
+          <sid3-icon name="refresh" [spin]="isLoading()" />Atualizar
+        </button>
+        <button class="btn btn--primary" type="button" [disabled]="isLoading()" (click)="reload(true)">
+          <sid3-icon name="rotate" [spin]="isLoading()" />Sincronizar cotas do Google
         </button>
       }
     </sid3-page-header>
 
+    <nav class="hz-subnav" aria-label="Seções de armazenamento">
+      <a class="hz-subnav__link" routerLink="/storage" routerLinkActive="is-active">Topologia &amp; Storage</a>
+      <a class="hz-subnav__link" routerLink="/stats" routerLinkActive="is-active">Telemetria de Capacidade</a>
+    </nav>
+
     @if (projectContext.loaded() && !selectedProjectId()) {
       <sid3-no-project-state />
     } @else if (stats(); as data) {
-      <section class="kpis" [style.opacity]="isLoading() ? 0.6 : 1" aria-label="Totais do projeto">
-        <article class="card kpi">
-          <div class="kpi__top">Espaço usado<span class="kpi__icon"><sid3-icon name="db" /></span></div>
-          <div class="kpi__value">{{ bytes(data.totalSizeBytes) }}</div>
-          <div class="kpi__foot">guardado via SID3</div>
+      <section class="hz-ribbon" [style.opacity]="isLoading() ? 0.65 : 1" aria-label="Totais de capacidade">
+        <article class="hz-ribbon__cell hz-ribbon__cell--contrast">
+          <span class="hz-ribbon__label">Armazenamento via SID3</span>
+          <span class="hz-ribbon__value">{{ bytes(data.totalSizeBytes) }}</span>
+          <span class="hz-ribbon__sub">{{ count(data.totalObjectCount) }} objetos gerenciados</span>
         </article>
-        <article class="card kpi">
-          <div class="kpi__top">Arquivos<span class="kpi__icon"><sid3-icon name="file" /></span></div>
-          <div class="kpi__value">{{ count(data.totalObjectCount) }}</div>
-          <div class="kpi__foot">{{ plural(data.byBucket.length, 'bucket', 'buckets') }}</div>
+        <article class="hz-ribbon__cell">
+          <span class="hz-ribbon__label">Buckets contabilizados</span>
+          <span class="hz-ribbon__value">{{ count(data.byBucket.length) }}</span>
+          <span class="hz-ribbon__sub">organização lógica por projeto</span>
         </article>
-        <article class="card kpi">
-          <div class="kpi__top">Contas do Drive<span class="kpi__icon"><sid3-icon name="drive" /></span></div>
-          <div class="kpi__value">{{ count(data.byConnection.length) }}</div>
-          <div class="kpi__foot">no projeto</div>
+        <article class="hz-ribbon__cell">
+          <span class="hz-ribbon__label">Contas físicas</span>
+          <span class="hz-ribbon__value">{{ count(data.byConnection.length) }}</span>
+          <span class="hz-ribbon__sub">cotas consultadas no Google Drive</span>
         </article>
       </section>
 
@@ -60,12 +76,17 @@ function usagePercent(used: string, total: string): number {
         <section class="card">
           <header class="card__header">
             <div>
-              <h2 class="card__title">Por conta do Drive</h2>
-              <p class="card__desc">Quanto o SID3 guardou em cada conta e a cota total do Google.</p>
+              <h2 class="card__title">Capacidade física por conta</h2>
+              <p class="card__desc">Barra sólida = objetos SID3 neste projeto; hachurado = restante ocupado no Google Drive.</p>
             </div>
           </header>
           @if (data.byConnection.length === 0) {
-            <sid3-empty-state icon="drive" title="Nenhuma conta com uso ainda" description="Os números aparecem depois dos primeiros envios." [compact]="true" />
+            <sid3-empty-state
+              icon="drive"
+              title="Nenhuma conta com uso ainda"
+              description="Os medidores aparecem após vincular contas e realizar envios."
+              [compact]="true"
+            />
           } @else {
             <ul class="row-list" style="margin-top: var(--space-3)">
               @for (conn of data.byConnection; track conn.connectionId) {
@@ -74,36 +95,16 @@ function usagePercent(used: string, total: string): number {
                     <span class="row-item__avatar" aria-hidden="true">{{ initials(conn.displayName ?? conn.providerAccountEmail) }}</span>
                     <div class="row-item__main">
                       <strong class="truncate">{{ conn.displayName ?? 'Google Drive' }}</strong>
-                      <span class="row-item__meta truncate">{{ conn.providerAccountEmail ?? '—' }}</span>
+                      <span class="row-item__meta truncate">{{ conn.providerAccountEmail ?? '—' }} · {{ plural(conn.objectCount, 'objeto', 'objetos') }}</span>
                     </div>
                     <span [class]="'chip chip--' + statusTone(conn.status)">{{ statusLabel(conn.status) }}</span>
                   </div>
-                  <div class="conn__numbers">
-                    <div>
-                      <span class="conn__label">Via SID3</span>
-                      <strong class="tabular">{{ bytes(conn.sizeBytes) }}</strong>
-                      <span class="muted text-xs">{{ plural(conn.objectCount, 'arquivo', 'arquivos') }}</span>
-                    </div>
-                    @if (conn.driveQuotaUsageBytes !== null) {
-                      <div>
-                        <span class="conn__label">Uso total do Drive</span>
-                        <strong class="tabular">{{ bytes(conn.driveQuotaUsageBytes) }}</strong>
-                        <span class="muted text-xs">{{ conn.driveQuotaLimitBytes ? 'de ' + bytes(conn.driveQuotaLimitBytes) : 'sem limite' }}</span>
-                      </div>
-                    }
-                  </div>
-                  @if (conn.driveQuotaUsageBytes !== null && conn.driveQuotaLimitBytes) {
-                    @let percent = usagePercent(conn.driveQuotaUsageBytes, conn.driveQuotaLimitBytes);
-                    <div class="conn__quota">
-                      <div class="cluster cluster--between text-xs">
-                        <span class="muted">Cota do Google Drive</span>
-                        <span class="tabular" [class.text-danger]="percent >= 90">{{ percent }}%</span>
-                      </div>
-                      <div class="meter" [class.meter--warn]="percent >= 75 && percent < 90" [class.meter--danger]="percent >= 90" role="progressbar" [attr.aria-valuenow]="percent" aria-valuemin="0" aria-valuemax="100" aria-label="Cota do Google Drive usada">
-                        <span [style.width.%]="percent"></span>
-                      </div>
-                    </div>
-                  }
+                  <sid3-storage-capacity-meter
+                    [label]="conn.displayName ?? 'Google Drive'"
+                    [sid3Bytes]="conn.sizeBytes"
+                    [driveUsageBytes]="conn.driveQuotaUsageBytes"
+                    [driveLimitBytes]="conn.driveQuotaLimitBytes"
+                  />
                 </li>
               }
             </ul>
@@ -113,8 +114,8 @@ function usagePercent(used: string, total: string): number {
         <section class="card">
           <header class="card__header">
             <div>
-              <h2 class="card__title">Por bucket</h2>
-              <p class="card__desc">Tamanho e quantidade de arquivos de cada bucket.</p>
+              <h2 class="card__title">Distribuição por bucket</h2>
+              <p class="card__desc">Clique no bucket para abrir diretamente no File Workspace.</p>
             </div>
           </header>
           @if (data.byBucket.length === 0) {
@@ -124,9 +125,21 @@ function usagePercent(used: string, total: string): number {
               <table class="table table--responsive">
                 <thead>
                   <tr>
-                    <th [attr.aria-sort]="sort.aria('name')"><button class="sort-btn" type="button" (click)="sort.toggle('name')">Bucket <sid3-icon [name]="sort.icon('name')" size="sm" /></button></th>
-                    <th class="num" [attr.aria-sort]="sort.aria('size')"><button class="sort-btn" type="button" (click)="sort.toggle('size')">Tamanho <sid3-icon [name]="sort.icon('size')" size="sm" /></button></th>
-                    <th class="num" [attr.aria-sort]="sort.aria('count')"><button class="sort-btn" type="button" (click)="sort.toggle('count')">Arquivos <sid3-icon [name]="sort.icon('count')" size="sm" /></button></th>
+                    <th [attr.aria-sort]="sort.aria('name')">
+                      <button class="sort-btn" type="button" (click)="sort.toggle('name')">
+                        Bucket <sid3-icon [name]="sort.icon('name')" size="sm" />
+                      </button>
+                    </th>
+                    <th class="num" [attr.aria-sort]="sort.aria('size')">
+                      <button class="sort-btn" type="button" (click)="sort.toggle('size')">
+                        Tamanho <sid3-icon [name]="sort.icon('size')" size="sm" />
+                      </button>
+                    </th>
+                    <th class="num" [attr.aria-sort]="sort.aria('count')">
+                      <button class="sort-btn" type="button" (click)="sort.toggle('count')">
+                        Objetos <sid3-icon [name]="sort.icon('count')" size="sm" />
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -134,12 +147,16 @@ function usagePercent(used: string, total: string): number {
                     <tr>
                       <td class="cell-primary">
                         <div class="cell-main">
-                          <strong class="mono truncate" style="min-width: 140px">{{ bucket.bucketName }}</strong>
-                          <span class="meter meter--slim" style="max-width: 180px" aria-hidden="true"><span [style.width.%]="share(bucket.sizeBytes, data.totalSizeBytes)"></span></span>
+                          <a class="mono truncate" routerLink="/files" [queryParams]="{ bucketId: bucket.bucketId }" style="font-weight: var(--weight-semibold)">
+                            {{ bucket.bucketName }}
+                          </a>
+                          <span class="meter meter--slim" style="max-width: 180px" aria-hidden="true">
+                            <span [style.width.%]="share(bucket.sizeBytes, data.totalSizeBytes)"></span>
+                          </span>
                         </div>
                       </td>
-                      <td class="num" data-label="Tamanho">{{ bytes(bucket.sizeBytes) }}</td>
-                      <td class="num" data-label="Arquivos">{{ count(bucket.objectCount) }}</td>
+                      <td class="num mono" data-label="Tamanho">{{ bytes(bucket.sizeBytes) }}</td>
+                      <td class="num tabular" data-label="Objetos">{{ count(bucket.objectCount) }}</td>
                     </tr>
                   }
                 </tbody>
@@ -150,22 +167,22 @@ function usagePercent(used: string, total: string): number {
       </div>
     } @else if (errorMessage()) {
       <section class="card">
-        <sid3-error-state title="Não foi possível carregar as estatísticas" [message]="errorMessage()!" [details]="errorDetails()" [busy]="isLoading()" (retry)="reload()" />
+        <sid3-error-state
+          title="Não foi possível carregar as estatísticas"
+          [message]="errorMessage()!"
+          [details]="errorDetails()"
+          [busy]="isLoading()"
+          (retry)="reload(false)"
+        />
       </section>
     } @else {
-      <sid3-skeleton variant="kpis" [count]="3" label="Carregando estatísticas" />
+      <sid3-skeleton variant="kpis" [count]="3" label="Carregando telemetria" />
     }
   `,
   styles: [
     `
       .conn { align-items: stretch; display: grid; gap: var(--space-3); }
       .conn__head { align-items: center; display: flex; gap: var(--space-3); min-width: 0; }
-      .conn__numbers { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); padding-left: calc(36px + var(--space-3)); }
-      .conn__numbers > div { display: grid; gap: 2px; }
-      .conn__numbers strong { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
-      .conn__label { color: var(--color-muted); font-size: var(--text-xs); }
-      .conn__quota { display: grid; gap: 6px; padding-left: calc(36px + var(--space-3)); }
-      @media (max-width: 640px) { .conn__numbers, .conn__quota { padding-left: 0; } }
     `
   ],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -181,7 +198,6 @@ export class StatsPageComponent {
   protected readonly errorDetails = signal<string | null>(null);
   protected readonly sort = new TableSort<BucketSortKey>('size', 'desc');
 
-  protected readonly usagePercent = usagePercent;
   protected readonly initials = initials;
   protected readonly plural = plural;
   protected readonly statusLabel = connectionStatusLabel;
@@ -201,16 +217,16 @@ export class StatsPageComponent {
       .subscribe((projectId) => {
         if (projectId) {
           this.stats.set(null);
-          this.loadStats(projectId);
+          this.loadStats(projectId, false);
         } else {
           this.isLoading.set(false);
         }
       });
   }
 
-  reload(): void {
+  reload(force = false): void {
     const projectId = this.selectedProjectId();
-    if (projectId) this.loadStats(projectId);
+    if (projectId) this.loadStats(projectId, force);
   }
 
   protected bytes(value: string | number | null): string {
@@ -226,11 +242,11 @@ export class StatsPageComponent {
     return totalN > 0 ? Math.max(2, Math.round((Number(part) / totalN) * 100)) : 0;
   }
 
-  private loadStats(projectId: string): void {
+  private loadStats(projectId: string, force: boolean): void {
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.statsService
-      .getProjectStorageStats(projectId)
+      .getProjectStorageStats(projectId, force)
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
         next: (stats) => this.stats.set(stats),

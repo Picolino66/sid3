@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { OperationLogResponseDto } from '../../operation-logs/dto/operation-log-response.dto';
 
 export class ProjectAlertDto {
   @ApiProperty({ enum: ['critical', 'warning', 'info'] })
@@ -17,6 +18,43 @@ export class ProjectAlertDto {
   bucketId!: string | null;
 }
 
+export class ProjectOperations24hDto {
+  @ApiProperty()
+  uploads!: number;
+
+  @ApiProperty()
+  downloads!: number;
+
+  @ApiProperty()
+  deletes!: number;
+
+  @ApiProperty()
+  lists!: number;
+
+  @ApiProperty()
+  failures!: number;
+}
+
+export class ProjectRecentBucketDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty()
+  objectCount!: number;
+
+  @ApiProperty()
+  sizeBytes!: number;
+
+  @ApiProperty()
+  destinationLabel!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  updatedAt!: string;
+}
+
 export class ProjectTotalsDto {
   @ApiProperty()
   objectCount!: number;
@@ -29,6 +67,12 @@ export class ProjectTotalsDto {
 
   @ApiProperty()
   connectionCount!: number;
+
+  @ApiPropertyOptional()
+  poolCount?: number;
+
+  @ApiPropertyOptional()
+  shareLinkCount?: number;
 
   @ApiProperty()
   activeApiKeyCount!: number;
@@ -69,4 +113,13 @@ export class ProjectOverviewResponseDto {
 
   @ApiProperty({ type: ProjectAlertDto, isArray: true })
   alerts!: ProjectAlertDto[];
+
+  @ApiPropertyOptional({ type: ProjectOperations24hDto })
+  operations24h?: ProjectOperations24hDto;
+
+  @ApiPropertyOptional({ type: ProjectRecentBucketDto, isArray: true })
+  recentBuckets?: ProjectRecentBucketDto[];
+
+  @ApiPropertyOptional({ type: OperationLogResponseDto, isArray: true })
+  recentLogs?: OperationLogResponseDto[];
 }

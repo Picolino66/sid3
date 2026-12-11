@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { finalize } from 'rxjs';
 import { toApiErrorDetails, toApiErrorMessage } from '../../core/api/api-error';
 import { NotificationService } from '../../core/notifications/notification.service';
@@ -10,7 +11,7 @@ import { ConfirmService } from '../../shared/ui/confirm.service';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { ErrorStateComponent } from '../../shared/ui/error-state.component';
 import { FieldErrorComponent } from '../../shared/ui/field-error.component';
-import { plural } from '../../shared/ui/format';
+import { formatCount, plural } from '../../shared/ui/format';
 import { IconComponent } from '../../shared/ui/icon.component';
 import { MenuComponent } from '../../shared/ui/menu.component';
 import { ModalComponent } from '../../shared/ui/modal.component';
@@ -28,6 +29,8 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
   imports: [
     DatePipe,
     ReactiveFormsModule,
+    RouterLink,
+    RouterLinkActive,
     EmptyStateComponent,
     ErrorStateComponent,
     FieldErrorComponent,
@@ -39,16 +42,50 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
     SkeletonComponent
   ],
   template: `
-    <sid3-page-header title="Chaves de API" description="Chaves permitem que outros sistemas enviem e leiam arquivos deste projeto sem login.">
+    <sid3-page-header
+      title="Chaves de API"
+      description="Credenciais programáticas com hash SHA-256 para autenticar SDKs, automações e scripts neste projeto."
+    >
+      <a class="btn" routerLink="/docs">
+        <sid3-icon name="terminal" size="sm" />Docs &amp; Playground
+      </a>
       @if (selectedProjectId()) {
-        <button class="btn btn--primary" type="button" (click)="openCreate()"><sid3-icon name="plus" />Nova chave</button>
+        <button class="btn btn--primary" type="button" (click)="openCreate()">
+          <sid3-icon name="plus" />Nova chave de API
+        </button>
       }
     </sid3-page-header>
+
+    <nav class="hz-subnav" aria-label="Área do desenvolvedor">
+      <a class="hz-subnav__link" routerLink="/api-keys" routerLinkActive="is-active">Chaves de API</a>
+      <a class="hz-subnav__link" routerLink="/docs" routerLinkActive="is-active">Docs &amp; Playground</a>
+      <a class="hz-subnav__link" routerLink="/logs" routerLinkActive="is-active">Live Operations</a>
+    </nav>
 
     @if (projectContext.loaded() && !selectedProjectId()) {
       <sid3-no-project-state />
     } @else {
-      <section class="card">
+      @if (apiKeys().length > 0) {
+        <section class="hz-ribbon" aria-label="Resumo das credenciais">
+          <article class="hz-ribbon__cell hz-ribbon__cell--contrast">
+            <span class="hz-ribbon__label">Chaves ativas</span>
+            <span class="hz-ribbon__value">{{ count(activeCount()) }}</span>
+            <span class="hz-ribbon__sub">no projeto {{ selectedProject()?.name ?? '' }}</span>
+          </article>
+          <article class="hz-ribbon__cell">
+            <span class="hz-ribbon__label">Revogadas</span>
+            <span class="hz-ribbon__value">{{ count(apiKeys().length - activeCount()) }}</span>
+            <span class="hz-ribbon__sub">histórico auditável preservado</span>
+          </article>
+          <article class="hz-ribbon__cell">
+            <span class="hz-ribbon__label">Armazenamento</span>
+            <span class="hz-ribbon__value" style="font-size: var(--text-md)">Zero-Knowledge (SHA-256)</span>
+            <span class="hz-ribbon__sub">segredo exibido apenas na criação</span>
+          </article>
+        </section>
+      }
+
+      <section class="card" style="padding: var(--space-4)">
         @if (isLoading() && apiKeys().length === 0) {
           <sid3-skeleton [count]="3" label="Carregando chaves de API" />
         } @else if (loadError(); as failure) {
@@ -62,10 +99,12 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
         } @else if (apiKeys().length === 0) {
           <sid3-empty-state
             icon="key"
-            title="Nenhuma chave de API"
-            description="Crie uma chave para enviar arquivos a este projeto a partir de servidores, scripts ou apps."
+            title="Nenhuma chave de API neste projeto"
+            description="Crie uma chave para autenticar requisições via cabeçalho X-SID3-API-Key sem depender de sessão de usuário."
           >
-            <button class="btn btn--primary" type="button" (click)="openCreate()"><sid3-icon name="plus" />Criar chave</button>
+            <button class="btn btn--primary" type="button" (click)="openCreate()">
+              <sid3-icon name="plus" />Criar primeira chave
+            </button>
           </sid3-empty-state>
         } @else {
           <div class="toolbar">
@@ -73,24 +112,42 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
               <label class="input-icon toolbar__search">
                 <span class="sr-only">Buscar chave</span>
                 <sid3-icon name="search" />
-                <input class="input input--sm" type="search" placeholder="Buscar por nome ou prefixo" [value]="query()" (input)="query.set($any($event.target).value)" />
+                <input
+                  class="input input--sm"
+                  type="search"
+                  placeholder="Buscar por nome ou prefixo"
+                  [value]="query()"
+                  (input)="query.set($any($event.target).value)"
+                />
               </label>
               <div class="segmented" role="group" aria-label="Filtrar por status">
-                <button type="button" [attr.aria-pressed]="statusFilter() === 'active'" (click)="statusFilter.set('active')">Ativas ({{ activeCount() }})</button>
-                <button type="button" [attr.aria-pressed]="statusFilter() === 'all'" (click)="statusFilter.set('all')">Todas ({{ apiKeys().length }})</button>
+                <button type="button" [attr.aria-selected]="statusFilter() === 'active'" (click)="statusFilter.set('active')">
+                  Ativas ({{ activeCount() }})
+                </button>
+                <button type="button" [attr.aria-selected]="statusFilter() === 'all'" (click)="statusFilter.set('all')">
+                  Todas ({{ apiKeys().length }})
+                </button>
               </div>
             </div>
+            <span class="muted text-xs">
+              <sid3-icon name="shield" size="sm" /> Apenas o prefixo identificador fica visível após a criação.
+            </span>
           </div>
-          <div class="table-wrap">
+
+          <div class="table-wrap" style="margin-top: var(--space-3)">
             <table class="table table--responsive">
               <thead>
                 <tr>
                   <th [attr.aria-sort]="sort.aria('name')">
-                    <button class="sort-btn" type="button" (click)="sort.toggle('name')">Nome <sid3-icon [name]="sort.icon('name')" size="sm" /></button>
+                    <button class="sort-btn" type="button" (click)="sort.toggle('name')">
+                      Identificação <sid3-icon [name]="sort.icon('name')" size="sm" />
+                    </button>
                   </th>
                   <th>Prefixo</th>
                   <th [attr.aria-sort]="sort.aria('lastUsedAt')">
-                    <button class="sort-btn" type="button" (click)="sort.toggle('lastUsedAt')">Último uso <sid3-icon [name]="sort.icon('lastUsedAt')" size="sm" /></button>
+                    <button class="sort-btn" type="button" (click)="sort.toggle('lastUsedAt')">
+                      Último uso <sid3-icon [name]="sort.icon('lastUsedAt')" size="sm" />
+                    </button>
                   </th>
                   <th>Status</th>
                   <th class="col-actions"><span class="sr-only">Ações</span></th>
@@ -102,19 +159,33 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
                     <td class="cell-primary">
                       <div class="cell-main">
                         <strong>{{ apiKey.name }}</strong>
-                        <span>Criada em {{ apiKey.createdAt | date: 'dd/MM/yyyy' }}</span>
+                        <span class="text-xs muted">Criada em {{ apiKey.createdAt | date: 'dd/MM/yyyy' }}</span>
                       </div>
                     </td>
-                    <td data-label="Prefixo"><code class="code-inline">{{ apiKey.prefix }}</code></td>
-                    <td class="col-date" data-label="Último uso">{{ apiKey.lastUsedAt ? (apiKey.lastUsedAt | date: 'dd/MM/yyyy HH:mm') : 'Nunca usada' }}</td>
+                    <td data-label="Prefixo">
+                      <code class="code-inline">{{ apiKey.prefix }}...</code>
+                    </td>
+                    <td class="col-date mono text-xs" data-label="Último uso">
+                      {{ apiKey.lastUsedAt ? (apiKey.lastUsedAt | date: 'dd/MM/yyyy HH:mm') : 'Nunca utilizada' }}
+                    </td>
                     <td data-label="Status">
-                      <span [class]="apiKey.revokedAt ? 'chip chip--neutral' : 'chip chip--success'">{{ apiKey.revokedAt ? 'Revogada' : 'Ativa' }}</span>
+                      <span [class]="apiKey.revokedAt ? 'chip chip--neutral' : 'chip chip--ok'">
+                        {{ apiKey.revokedAt ? 'Revogada' : 'Ativa' }}
+                      </span>
                     </td>
                     <td class="col-actions col-actions--corner">
                       <sid3-menu [label]="'Ações da chave ' + apiKey.name">
-                        <button class="menu-item" type="button" role="menuitem" (click)="renew(apiKey)"><sid3-icon name="rotate" />Gerar novo segredo</button>
+                        <button class="menu-item" type="button" role="menuitem" (click)="renew(apiKey)">
+                          <sid3-icon name="rotate" />Regenerar segredo
+                        </button>
                         <hr class="menu-sep" />
-                        <button class="menu-item menu-item--danger" type="button" role="menuitem" [disabled]="!!apiKey.revokedAt" (click)="revoke(apiKey)">
+                        <button
+                          class="menu-item menu-item--danger"
+                          type="button"
+                          role="menuitem"
+                          [disabled]="!!apiKey.revokedAt"
+                          (click)="revoke(apiKey)"
+                        >
                           <sid3-icon name="ban" />Revogar chave
                         </button>
                       </sid3-menu>
@@ -139,42 +210,66 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
 
     @if (dialog(); as mode) {
       <sid3-modal
-        [title]="createdSecret() ? 'Copie o segredo agora' : 'Nova chave de API'"
+        [title]="createdSecret() ? 'Copie sua chave secreta agora' : 'Nova chave de API'"
         [subtitle]="createdSecret() ? null : 'Projeto: ' + (selectedProject()?.name ?? '')"
         [icon]="createdSecret() ? 'key' : null"
         [dismissable]="!isSubmitting() && !createdSecret()"
         (closed)="closeDialog()"
       >
         @if (createdSecret(); as secret) {
-          <div class="callout callout--warn"><sid3-icon name="alert" /><span class="callout__text">Este segredo não será exibido de novo. Guarde-o num cofre ou variável de ambiente.</span></div>
+          <div class="callout callout--warn" role="alert">
+            <sid3-icon name="alert" />
+            <span class="callout__text">
+              Por segurança, o SID3 armazena apenas o hash SHA-256 desta chave. Este segredo não poderá ser exibido novamente após fechar esta janela.
+            </span>
+          </div>
           <div class="field">
-            <span class="field__label">Segredo {{ mode === 'renew' ? 'novo' : '' }}</span>
+            <span class="field__label">Segredo {{ mode === 'renew' ? 'regenerado' : 'gerado' }}</span>
             <div class="input-group">
               <input class="input mono" readonly [value]="secret" aria-label="Segredo da chave" (focus)="$any($event.target).select()" />
               <button class="btn" type="button" data-autofocus (click)="copySecret()">
                 <sid3-icon [name]="copied() ? 'check' : 'copy'" />{{ copied() ? 'Copiado' : 'Copiar' }}
               </button>
             </div>
-            <span class="field__hint">Use no cabeçalho <code class="code-inline">X-SID3-API-Key</code>.</span>
+            <span class="field__hint">
+              Envie no cabeçalho HTTP <code class="code-inline">X-SID3-API-Key</code>.
+            </span>
           </div>
         } @else {
           <form id="api-key-form" class="field" [formGroup]="form" (ngSubmit)="createApiKey()">
-            <label class="field__label" for="api-key-name">Nome<span class="field__req" aria-hidden="true">*</span></label>
-            <input id="api-key-name" class="input" type="text" formControlName="name" placeholder="Ex.: Integração de produção" data-autofocus aria-describedby="api-key-name-error api-key-name-hint" />
-            <sid3-field-error id="api-key-name-error" [control]="form.controls.name" [messages]="{ required: 'Dê um nome para identificar a chave.', minlength: 'Use pelo menos 2 caracteres.' }" />
-            <span class="field__hint" id="api-key-name-hint">Identifica onde a chave é usada.</span>
+            <label class="field__label" for="api-key-name">
+              Nome identificador<span class="field__req" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="api-key-name"
+              class="input"
+              type="text"
+              formControlName="name"
+              placeholder="Ex.: Backend Produção, Worker Sync"
+              data-autofocus
+              aria-describedby="api-key-name-error api-key-name-hint"
+            />
+            <sid3-field-error
+              id="api-key-name-error"
+              [control]="form.controls.name"
+              [messages]="{ required: 'Dê um nome para identificar a chave.', minlength: 'Use pelo menos 2 caracteres.' }"
+            />
+            <span class="field__hint" id="api-key-name-hint">Ajuda a identificar qual sistema utiliza esta credencial nos logs de auditoria.</span>
           </form>
         }
         <footer modal-footer class="modal__footer">
           @if (createdSecret()) {
-            <button class="btn btn--primary" type="button" (click)="closeDialog()">Concluir</button>
+            <a class="btn" routerLink="/docs" (click)="closeDialog()">
+              <sid3-icon name="terminal" size="sm" />Ir para Docs &amp; Playground
+            </a>
+            <button class="btn btn--primary" type="button" (click)="closeDialog()">Já salvei, concluir</button>
           } @else {
             <button class="btn" type="button" [disabled]="isSubmitting()" (click)="closeDialog()">Cancelar</button>
             <button class="btn btn--primary" type="submit" form="api-key-form" [disabled]="isSubmitting()">
               @if (isSubmitting()) {
                 <sid3-icon name="loader" [spin]="true" />Criando...
               } @else {
-                Criar chave
+                Gerar chave
               }
             </button>
           }
@@ -214,7 +309,9 @@ export class ApiKeysPageComponent {
   protected readonly visibleKeys = computed(() => {
     const query = this.query();
     const onlyActive = this.statusFilter() === 'active';
-    const rows = this.apiKeys().filter((apiKey) => (!onlyActive || !apiKey.revokedAt) && matchesQuery(query, apiKey.name, apiKey.prefix));
+    const rows = this.apiKeys().filter(
+      (apiKey) => (!onlyActive || !apiKey.revokedAt) && matchesQuery(query, apiKey.name, apiKey.prefix)
+    );
     return this.sort.apply(rows, {
       name: (apiKey) => apiKey.name,
       lastUsedAt: (apiKey) => apiKey.lastUsedAt,
@@ -232,6 +329,10 @@ export class ApiKeysPageComponent {
           this.isLoading.set(false);
         }
       });
+  }
+
+  protected count(value: number): string {
+    return formatCount(value);
   }
 
   openCreate(): void {
@@ -267,9 +368,7 @@ export class ApiKeysPageComponent {
       this.form.markAllAsTouched();
       return;
     }
-    if (!projectId || this.isSubmitting()) {
-      return;
-    }
+    if (!projectId || this.isSubmitting()) return;
 
     this.createdSecret.set(null);
     this.copied.set(false);
@@ -282,7 +381,7 @@ export class ApiKeysPageComponent {
           this.apiKeys.update((apiKeys) => [...apiKeys, created.apiKey]);
           this.createdSecret.set(created.secret);
           this.form.reset();
-          this.notifications.success(`Chave "${created.apiKey.name}" criada.`);
+          this.notifications.success(`Chave "${created.apiKey.name}" gerada.`);
         },
         error: (error: unknown) => this.notifications.error(toApiErrorMessage(error))
       });
@@ -293,13 +392,12 @@ export class ApiKeysPageComponent {
     if (!projectId) return;
 
     const confirmed = await this.confirm.ask({
-      title: `Gerar novo segredo para "${apiKey.name}"?`,
-      message: 'O segredo atual deixa de funcionar na hora. Você verá o novo uma única vez.',
-      confirmLabel: 'Gerar novo segredo'
+      title: `Regenerar o segredo de "${apiKey.name}"?`,
+      message:
+        'Atenção: o segredo anterior será invalidado imediatamente. Qualquer servidor ou automação usando a chave antiga perderá acesso até ser atualizado.',
+      confirmLabel: 'Invalidar antigo e gerar novo'
     });
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     this.createdSecret.set(null);
     this.copied.set(false);
@@ -316,18 +414,14 @@ export class ApiKeysPageComponent {
 
   async revoke(apiKey: ApiKey): Promise<void> {
     const projectId = this.selectedProjectId();
-    if (!projectId) {
-      return;
-    }
+    if (!projectId) return;
 
     const confirmed = await this.confirm.ask({
-      title: `Revogar a chave "${apiKey.name}"?`,
-      message: 'Aplicações que usam este segredo deixam de funcionar na hora. Essa ação não pode ser desfeita.',
+      title: `Revogar permanentemente "${apiKey.name}"?`,
+      message: 'Requisições com este segredo serão bloqueadas imediatamente. Esta ação não pode ser desfeita.',
       confirmLabel: 'Revogar chave'
     });
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     this.apiKeysService.revokeApiKey(projectId, apiKey.id).subscribe({
       next: () => {

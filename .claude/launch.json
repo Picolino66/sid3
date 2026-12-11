@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "dashboard", "start"],
+      "port": 4200
+    },
+    {
+      "name": "qa-mock-api",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["/tmp/claude-1000/-home-isaiasgr--claude-spares-spare-j1Zd09/6f600cfd-3469-40bc-8fc0-355a285bfbcb/scratchpad/qa/mock-api.mjs"],
+      "port": 3999
+    },
+    {
+      "name": "dashboard-qa",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "SID3_API_BASE_URL=http://localhost:3999/api/v1 npm --prefix dashboard start"],
+      "port": 4200
+    }
+  ]
+}

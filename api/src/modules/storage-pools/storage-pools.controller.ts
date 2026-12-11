@@ -15,6 +15,7 @@ import { AddPoolMemberRequestDto } from './dto/add-pool-member-request.dto';
 import { CreateStoragePoolRequestDto } from './dto/create-storage-pool-request.dto';
 import { PoolMemberResponseDto } from './dto/pool-member-response.dto';
 import { StoragePoolResponseDto } from './dto/storage-pool-response.dto';
+import { UpdatePoolMemberRequestDto } from './dto/update-pool-member-request.dto';
 import { UpdateStoragePoolRequestDto } from './dto/update-storage-pool-request.dto';
 import { StoragePoolsService } from './storage-pools.service';
 
@@ -91,6 +92,19 @@ export class StoragePoolsController {
     @Body() dto: AddPoolMemberRequestDto
   ): Promise<PoolMemberResponseDto> {
     return this.storagePoolsService.addMember(user.id, poolId, dto);
+  }
+
+  @Patch('storage-pools/:poolId/members/:memberId')
+  @ApiOkResponse({ type: PoolMemberResponseDto })
+  @ApiNotFoundResponse()
+  @ApiUnauthorizedResponse()
+  updateMember(
+    @CurrentUserContext() user: CurrentUser,
+    @Param('poolId') poolId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: UpdatePoolMemberRequestDto
+  ): Promise<PoolMemberResponseDto> {
+    return this.storagePoolsService.updateMember(user.id, poolId, memberId, dto);
   }
 
   @Delete('storage-pools/:poolId/members/:memberId')

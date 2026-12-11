@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { toApiErrorDetails, toApiErrorMessage } from '../../core/api/api-error';
 import { NotificationService } from '../../core/notifications/notification.service';
@@ -10,7 +10,7 @@ import { ConfirmService } from '../../shared/ui/confirm.service';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { ErrorStateComponent } from '../../shared/ui/error-state.component';
 import { FieldErrorComponent } from '../../shared/ui/field-error.component';
-import { initials, plural } from '../../shared/ui/format';
+import { formatCount, initials, plural } from '../../shared/ui/format';
 import { IconComponent } from '../../shared/ui/icon.component';
 import { MenuComponent } from '../../shared/ui/menu.component';
 import { ModalComponent } from '../../shared/ui/modal.component';
@@ -20,12 +20,16 @@ import { matchesQuery } from '../../shared/ui/table-sort';
 import { Project } from './project.models';
 import { ProjectsService } from './projects.service';
 
-/** Gestão de projetos. Cada projeto escolhe suas contas do Drive em Armazenamento. */
+/**
+ * Workspaces / Projetos SID3:
+ * Cada projeto isola buckets, conexões vinculadas, chaves de API e auditoria operacional.
+ */
 @Component({
   selector: 'sid3-projects-page',
   imports: [
     DatePipe,
     ReactiveFormsModule,
+    RouterLink,
     EmptyStateComponent,
     ErrorStateComponent,
     FieldErrorComponent,
@@ -38,10 +42,37 @@ import { ProjectsService } from './projects.service';
   template: `
     <sid3-page-header
       title="Projetos"
-      description="Crie quantos projetos quiser e escolha, em cada um, quais contas do Google Drive ele usa."
+      description="Cada projeto funciona como um workspace isolado com suas próprias conexões Google Drive, buckets e chaves de API."
     >
-      <button class="btn btn--primary" type="button" (click)="openCreate()"><sid3-icon name="plus" />Novo projeto</button>
+      <button class="btn" type="button" (click)="reload()">
+        <sid3-icon name="refresh" [spin]="projectContext.isLoading()" />Atualizar
+      </button>
+      <button class="btn btn--primary" type="button" (click)="openCreate()">
+        <sid3-icon name="plus" />Novo projeto
+      </button>
     </sid3-page-header>
+
+    @if (projectContext.projects().length > 0) {
+      <section class="hz-ribbon" aria-label="Resumo dos projetos">
+        <article class="hz-ribbon__cell hz-ribbon__cell--contrast">
+          <span class="hz-ribbon__label">Contexto ativo</span>
+          <span class="hz-ribbon__value truncate" style="font-size: var(--text-lg)">
+            {{ projectContext.currentProject()?.name ?? 'Nenhum selecionado' }}
+          </span>
+          <span class="hz-ribbon__sub mono">{{ projectContext.currentProject()?.slug ?? '—' }}</span>
+        </article>
+        <article class="hz-ribbon__cell">
+          <span class="hz-ribbon__label">Total de projetos</span>
+          <span class="hz-ribbon__value">{{ count(projectContext.projects().length) }}</span>
+          <span class="hz-ribbon__sub">workspaces isolados</span>
+        </article>
+        <article class="hz-ribbon__cell">
+          <span class="hz-ribbon__label">Buckets configurados</span>
+          <span class="hz-ribbon__value">{{ count(totalBuckets()) }}</span>
+          <span class="hz-ribbon__sub">somando todos os projetos</span>
+        </article>
+      </section>
+    }
 
     <section class="card">
       @if (projectContext.isLoading() && projectContext.projects().length === 0) {
@@ -58,64 +89,106 @@ import { ProjectsService } from './projects.service';
         <sid3-empty-state
           icon="layers"
           title="Crie seu primeiro projeto"
-          description="Projetos agrupam buckets, chaves de API e as contas do Drive que cada um usa."
+          description="Projetos agrupam buckets, Storage Pools, chaves de API e auditoria."
         >
-          <button class="btn btn--primary" type="button" (click)="openCreate()"><sid3-icon name="plus" />Novo projeto</button>
+          <button class="btn btn--primary" type="button" (click)="openCreate()">
+            <sid3-icon name="plus" />Criar primeiro projeto
+          </button>
         </sid3-empty-state>
       } @else {
-        @if (projectContext.projects().length > 5) {
-          <div class="toolbar">
+        @if (projectContext.projects().length > 3) {
+          <div class="toolbar" style="margin-bottom: var(--space-3)">
             <label class="input-icon toolbar__search">
               <span class="sr-only">Buscar projeto</span>
               <sid3-icon name="search" />
-              <input class="input input--sm" type="search" placeholder="Buscar projeto" [value]="query()" (input)="query.set($any($event.target).value)" />
+              <input
+                class="input input--sm"
+                type="search"
+                placeholder="Buscar projeto por nome ou slug..."
+                [value]="query()"
+                (input)="query.set($any($event.target).value)"
+              />
             </label>
           </div>
         }
-        <ul class="row-list">
+
+        <div class="proj-grid">
           @for (project of visibleProjects(); track project.id) {
-            <li class="row-item" [class.row-item--current]="project.id === projectContext.currentProjectId()">
-              <span class="row-item__avatar" aria-hidden="true">{{ initials(project.name) }}</span>
-              <div class="row-item__main">
-                <strong class="truncate">{{ project.name }}</strong>
-                <span class="row-item__meta">
-                  {{ plural(project.connectionCount, 'conta do Drive', 'contas do Drive') }} · {{ plural(project.bucketCount, 'bucket', 'buckets') }} ·
-                  criado em {{ project.createdAt | date: 'dd/MM/yyyy' }}
-                </span>
-              </div>
-              <div class="row-item__aside">
-                @if (project.id === projectContext.currentProjectId()) {
-                  <span class="chip chip--accent">Atual</span>
-                } @else {
-                  <button type="button" class="btn btn--sm" (click)="open(project)">Abrir</button>
-                }
+            <article class="proj-card" [class.is-active]="project.id === projectContext.currentProjectId()">
+              <div class="proj-card__head">
+                <div class="cluster" style="gap: var(--space-3); min-width: 0">
+                  <span class="row-item__avatar" aria-hidden="true">{{ initials(project.name) }}</span>
+                  <div style="min-width: 0">
+                    <div class="cluster" style="gap: var(--space-2)">
+                      <strong class="truncate">{{ project.name }}</strong>
+                      @if (project.id === projectContext.currentProjectId()) {
+                        <span class="chip chip--accent">Ativo</span>
+                      }
+                    </div>
+                    <span class="mono text-xs muted truncate" style="display: block">{{ project.slug }}</span>
+                  </div>
+                </div>
                 <sid3-menu [label]="'Ações do projeto ' + project.name">
-                  <button class="menu-item" type="button" role="menuitem" (click)="openRename(project)"><sid3-icon name="pencil" />Renomear</button>
+                  <button class="menu-item" type="button" role="menuitem" (click)="openRename(project)">
+                    <sid3-icon name="pencil" />Renomear
+                  </button>
                   <hr class="menu-sep" />
-                  <button class="menu-item menu-item--danger" type="button" role="menuitem" (click)="remove(project)"><sid3-icon name="trash" />Excluir projeto</button>
+                  <button class="menu-item menu-item--danger" type="button" role="menuitem" (click)="remove(project)">
+                    <sid3-icon name="trash" />Excluir projeto
+                  </button>
                 </sid3-menu>
               </div>
-            </li>
+
+              <div class="proj-card__stats">
+                <span><sid3-icon name="drive" size="sm" /> {{ plural(project.connectionCount, 'Drive', 'Drives') }}</span>
+                <span><sid3-icon name="db" size="sm" /> {{ plural(project.bucketCount, 'bucket', 'buckets') }}</span>
+                <span><sid3-icon name="clock" size="sm" /> {{ project.createdAt | date: 'dd/MM/yyyy' }}</span>
+              </div>
+
+              <div class="proj-card__foot">
+                @if (project.id === projectContext.currentProjectId()) {
+                  <a class="btn btn--sm" routerLink="/storage">Storage Canvas</a>
+                  <a class="btn btn--sm btn--primary" routerLink="/overview">Abrir Início</a>
+                } @else {
+                  <button type="button" class="btn btn--sm btn--primary" (click)="open(project)">
+                    Ativar e abrir Início
+                  </button>
+                }
+              </div>
+            </article>
           } @empty {
-            <li>
+            <div style="grid-column: 1 / -1">
               <sid3-empty-state icon="search" title="Nenhum projeto encontrado" [compact]="true">
                 <button class="btn btn--sm" type="button" (click)="query.set('')">Limpar busca</button>
               </sid3-empty-state>
-            </li>
+            </div>
           }
-        </ul>
+        </div>
       }
     </section>
 
     @if (dialog(); as mode) {
       <sid3-modal [title]="mode === 'create' ? 'Novo projeto' : 'Renomear projeto'" [dismissable]="!isSubmitting()" (closed)="closeDialog()">
         <form id="project-form" class="field" [formGroup]="form" (ngSubmit)="submitDialog()">
-          <label class="field__label" for="project-name">Nome do projeto<span class="field__req" aria-hidden="true">*</span></label>
-          <input id="project-name" class="input" formControlName="name" placeholder="Ex.: Fotos da família" data-autofocus aria-describedby="project-name-error" />
+          <label class="field__label" for="project-name">
+            Nome do projeto<span class="field__req" aria-hidden="true">*</span>
+          </label>
+          <input
+            id="project-name"
+            class="input"
+            formControlName="name"
+            placeholder="Ex.: Produção Web, App Mobile"
+            data-autofocus
+            aria-describedby="project-name-error"
+          />
           <sid3-field-error
             id="project-name-error"
             [control]="form.controls.name"
-            [messages]="{ required: 'Dê um nome ao projeto.', minlength: 'Use pelo menos 2 caracteres.', maxlength: 'Use no máximo 100 caracteres.' }"
+            [messages]="{
+              required: 'Dê um nome ao projeto.',
+              minlength: 'Use pelo menos 2 caracteres.',
+              maxlength: 'Use no máximo 100 caracteres.'
+            }"
           />
         </form>
         <footer modal-footer class="modal__footer">
@@ -124,12 +197,43 @@ import { ProjectsService } from './projects.service';
             @if (isSubmitting()) {
               <sid3-icon name="loader" [spin]="true" />
             }
-            {{ mode === 'create' ? 'Criar projeto' : 'Salvar' }}
+            {{ mode === 'create' ? 'Criar projeto' : 'Salvar alterações' }}
           </button>
         </footer>
       </sid3-modal>
     }
   `,
+  styles: [
+    `
+      .proj-grid {
+        display: grid;
+        gap: var(--space-4);
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      }
+      .proj-card {
+        background: var(--color-card);
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-lg);
+        display: grid;
+        gap: var(--space-4);
+        padding: var(--space-4);
+      }
+      .proj-card.is-active {
+        border-color: var(--color-accent);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent);
+      }
+      .proj-card__head { align-items: flex-start; display: flex; gap: var(--space-2); justify-content: space-between; }
+      .proj-card__stats {
+        color: var(--color-muted);
+        display: flex;
+        flex-wrap: wrap;
+        font-size: var(--text-xs);
+        gap: var(--space-3);
+      }
+      .proj-card__stats span { align-items: center; display: inline-flex; gap: 4px; }
+      .proj-card__foot { align-items: center; display: flex; gap: var(--space-2); justify-content: flex-end; }
+    `
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ProjectsPageComponent {
@@ -151,12 +255,20 @@ export class ProjectsPageComponent {
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]]
   });
 
+  protected readonly totalBuckets = computed(() =>
+    this.projectContext.projects().reduce((sum, item) => sum + item.bucketCount, 0)
+  );
+
   protected readonly visibleProjects = computed(() =>
-    this.projectContext.projects().filter((project) => matchesQuery(this.query(), project.name))
+    this.projectContext.projects().filter((project) => matchesQuery(this.query(), project.name, project.slug))
   );
 
   constructor() {
     this.reload();
+  }
+
+  protected count(value: number): string {
+    return formatCount(value);
   }
 
   reload(): void {
@@ -207,8 +319,8 @@ export class ProjectsPageComponent {
           this.dialog.set(null);
           this.projectContext.upsert(project);
           this.projectContext.select(project.id);
-          this.notifications.success(`Projeto "${project.name}" criado. Agora adicione uma conta do Drive.`);
-          void this.router.navigateByUrl('/storage');
+          this.notifications.success(`Projeto "${project.name}" criado e ativado.`);
+          void this.router.navigateByUrl('/overview');
         },
         error: (error: unknown) => this.notifications.error(toApiErrorMessage(error))
       });
@@ -243,7 +355,7 @@ export class ProjectsPageComponent {
     const confirmed = await this.confirm.ask({
       title: `Excluir o projeto "${project.name}"?`,
       message:
-        'Buckets vazios, chaves de API e pools deste projeto serão apagados. As contas do Drive continuam em Conexões. Essa ação não pode ser desfeita.',
+        'Buckets vazios, chaves de API e pools deste projeto serão apagados. As contas do Drive continuam em Conexões.',
       confirmLabel: 'Excluir projeto'
     });
     if (!confirmed) return;

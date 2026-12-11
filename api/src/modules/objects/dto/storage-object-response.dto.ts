@@ -37,4 +37,13 @@ export class StorageObjectResponseDto {
     description: 'URL assinada (1h) para visualizar/baixar. Só presente na listagem do painel (JWT).'
   })
   downloadUrl?: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true, description: 'Conexão onde os bytes do arquivo residem (painel).' })
+  resolvedConnectionId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Nome da conexão onde o arquivo reside (painel).' })
+  resolvedConnectionName?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'E-mail da conta Google onde o arquivo reside (painel).' })
+  resolvedConnectionEmail?: string | null;
 }

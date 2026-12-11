@@ -16,9 +16,11 @@ import { LinkProjectConnectionRequestDto } from './dto/link-project-connection-r
 import { ProjectConnectionResponseDto } from './dto/project-connection-response.dto';
 import { ProjectOverviewResponseDto } from './dto/project-overview-response.dto';
 import { ProjectResponseDto } from './dto/project-response.dto';
+import { ProjectTopologyResponseDto } from './dto/project-topology-response.dto';
 import { UpdateProjectRequestDto } from './dto/update-project-request.dto';
 import { ProjectConnectionsService } from './project-connections.service';
 import { ProjectOverviewService } from './project-overview.service';
+import { ProjectTopologyService } from './project-topology.service';
 import { ProjectsService } from './projects.service';
 
 @ApiTags('Projects')
@@ -29,7 +31,8 @@ export class ProjectsController {
   constructor(
     private readonly projectsService: ProjectsService,
     private readonly projectConnectionsService: ProjectConnectionsService,
-    private readonly projectOverviewService: ProjectOverviewService
+    private readonly projectOverviewService: ProjectOverviewService,
+    private readonly projectTopologyService: ProjectTopologyService
   ) {}
 
   @Get()
@@ -77,6 +80,15 @@ export class ProjectsController {
     @Param('projectId', ParseUUIDPipe) projectId: string
   ): Promise<ProjectOverviewResponseDto> {
     return this.projectOverviewService.getOverview(user.id, projectId);
+  }
+
+  @Get(':projectId/topology')
+  @ApiOkResponse({ type: ProjectTopologyResponseDto })
+  getTopology(
+    @CurrentUserContext() user: CurrentUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string
+  ): Promise<ProjectTopologyResponseDto> {
+    return this.projectTopologyService.getTopology(user.id, projectId);
   }
 
   @Get(':projectId/connections')

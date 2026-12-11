@@ -1,17 +1,18 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { debounceTime, distinctUntilChanged, firstValueFrom, map, Subscription } from 'rxjs';
 import { toApiErrorMessage } from '../../core/api/api-error';
-import { formatBytes } from '../drive/drive-file.presenter';
-import { PublicMediaViewerComponent } from './public-media-viewer.component';
+import { ThemeService } from '../../core/theme/theme.service';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { ErrorStateComponent } from '../../shared/ui/error-state.component';
 import { IconComponent } from '../../shared/ui/icon.component';
 import { SkeletonComponent } from '../../shared/ui/skeleton.component';
+import { formatBytes } from '../drive/drive-file.presenter';
+import { PublicMediaViewerComponent } from './public-media-viewer.component';
 import { PublicFolderList, PublicSearchItem, PublicSearchResult, PublicShare, PublicShareItem } from './share-link.models';
 import { ShareLinksService } from './share-links.service';
 
@@ -19,84 +20,169 @@ const MIN_SEARCH_LENGTH = 2;
 const PREVIEW_ICONS: Record<string, string> = { image: 'image', video: 'video', audio: 'music' };
 
 /**
- * Página aberta por qualquer pessoa com o link (fora do login e do layout do dashboard).
- * A API valida em toda chamada que a pasta/arquivo pertence ao link.
+ * Portal Público Controlado (/s/:token) — Horizon 2027 Editorial Delivery Portal:
+ * Sem exposição de credenciais ou estrutura interna, com temas Claro/Escuro, busca,
+ * alternância Lista/Grade e visualizador integrado de mídias.
  */
 @Component({
   selector: 'sid3-public-share-page',
   imports: [DatePipe, ReactiveFormsModule, PublicMediaViewerComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, SkeletonComponent],
   template: `
     <main class="public">
-      <header class="public__header">
-        <span class="brand__mark" aria-hidden="true">S3</span>
-        <div style="min-width: 0">
-          <h1 class="page-header__title">{{ share()?.name ?? 'Arquivos compartilhados' }}</h1>
-          @if (share(); as current) {
-            <p class="muted text-sm">
-              @if (current.sharedBy) {
-                Compartilhado por {{ current.sharedBy }} ·
-              }
-              {{ current.createdAt | date: 'dd/MM/yyyy' }}
-              @if (current.expiresAt) {
-                · disponível até {{ current.expiresAt | date: 'dd/MM/yyyy HH:mm' }}
-              }
-            </p>
-          }
+      <header class="public__header" style="justify-content: space-between; width: 100%">
+        <div class="cluster" style="gap: var(--space-3); min-width: 0">
+          <span class="brand__mark" aria-hidden="true">S3</span>
+          <div style="min-width: 0">
+            <div class="hz-inspector__eyebrow">Entrega controlada · SID3</div>
+            <h1 class="page-header__title truncate" style="margin-top: 2px">
+              {{ share()?.name ?? 'Arquivos compartilhados' }}
+            </h1>
+            @if (share(); as current) {
+              <p class="muted text-xs">
+                @if (current.sharedBy) {
+                  Compartilhado por <strong>{{ current.sharedBy }}</strong> ·
+                }
+                {{ current.createdAt | date: 'dd/MM/yyyy' }}
+                @if (current.expiresAt) {
+                  · válido até {{ current.expiresAt | date: 'dd/MM/yyyy HH:mm' }}
+                }
+              </p>
+            }
+          </div>
         </div>
+
+        <button
+          class="btn btn--sm"
+          type="button"
+          (click)="theme.toggle()"
+          [attr.aria-label]="theme.isDark() ? 'Mudar para tema claro' : 'Mudar para tema escuro'"
+        >
+          <sid3-icon [name]="theme.isDark() ? 'sun' : 'moon'" size="sm" />
+          {{ theme.isDark() ? 'Claro' : 'Escuro' }}
+        </button>
       </header>
 
       @if (isLoading() && !share()) {
         <section class="card"><sid3-skeleton [count]="6" label="Carregando arquivos compartilhados" /></section>
       } @else if (fatalError(); as failure) {
-        <section class="card">
+        <section class="card" style="padding: var(--space-6)">
           <sid3-error-state [title]="failure.title" [message]="failure.message" icon="unlink" [retryable]="false" />
         </section>
       } @else if (share()) {
-        <section class="card">
+        <section class="card" style="padding: var(--space-4)">
           <div class="toolbar">
             @if (search(); as result) {
               <p class="text-sm" aria-live="polite">
                 {{ result.total }} {{ result.total === 1 ? 'resultado' : 'resultados' }} para “{{ result.query }}”
-                <button class="btn btn--link btn--sm" type="button" style="margin-left: var(--space-2)" (click)="clearSearch()">Limpar busca</button>
+                <button class="btn btn--link btn--sm" type="button" style="margin-left: var(--space-2)" (click)="clearSearch()">
+                  Limpar busca
+                </button>
               </p>
             } @else {
               <nav class="crumbs" aria-label="Caminho">
-                <button class="crumbs__item" type="button" [attr.aria-current]="!folder() ? 'page' : null" (click)="openRoot()">Itens compartilhados</button>
+                <button class="crumbs__item" type="button" [attr.aria-current]="!folder() ? 'page' : null" (click)="openRoot()">
+                  Itens compartilhados
+                </button>
                 @for (crumb of folder()?.breadcrumb ?? []; track crumb.id; let last = $last) {
                   <sid3-icon class="crumbs__sep" name="chev" size="sm" />
-                  <button class="crumbs__item" type="button" [attr.aria-current]="last ? 'page' : null" (click)="openFolder(crumb.id)">{{ crumb.name }}</button>
+                  <button class="crumbs__item" type="button" [attr.aria-current]="last ? 'page' : null" (click)="openFolder(crumb.id)">
+                    {{ crumb.name }}
+                  </button>
                 }
               </nav>
             }
+
             <div class="toolbar__group" style="flex: 1 1 320px; justify-content: flex-end">
               <label class="input-icon toolbar__search">
                 <span class="sr-only">Buscar nas pastas e arquivos do link</span>
                 <sid3-icon name="search" />
-                <input class="input input--sm" type="search" [formControl]="searchControl" placeholder="Buscar pastas e arquivos" aria-describedby="public-search-hint" />
+                <input
+                  class="input input--sm"
+                  type="search"
+                  [formControl]="searchControl"
+                  placeholder="Buscar arquivos e pastas..."
+                  aria-describedby="public-search-hint"
+                />
               </label>
+
+              <div class="segmented" role="group" aria-label="Modo de exibição">
+                <button type="button" [attr.aria-selected]="viewMode() === 'list'" (click)="viewMode.set('list')">
+                  <sid3-icon name="list" size="sm" />Lista
+                </button>
+                <button type="button" [attr.aria-selected]="viewMode() === 'grid'" (click)="viewMode.set('grid')">
+                  <sid3-icon name="grid" size="sm" />Grade
+                </button>
+              </div>
+
               @if (!search()) {
                 @if (folder(); as current) {
-                  <a class="btn btn--sm btn--primary" [href]="folderZipUrl(current.folder.id)" rel="nofollow"><sid3-icon name="archive" />Baixar pasta (ZIP)</a>
+                  <a class="btn btn--sm btn--primary" [href]="folderZipUrl(current.folder.id)" rel="nofollow">
+                    <sid3-icon name="archive" />Baixar pasta (ZIP)
+                  </a>
                 } @else if (items().length > 0) {
-                  <a class="btn btn--sm btn--primary" [href]="shareZipUrl()" rel="nofollow"><sid3-icon name="archive" />Baixar tudo (ZIP)</a>
+                  <a class="btn btn--sm btn--primary" [href]="shareZipUrl()" rel="nofollow">
+                    <sid3-icon name="archive" />Baixar tudo (ZIP)
+                  </a>
                 }
               }
             </div>
           </div>
 
           @if (searchHint()) {
-            <p class="field__hint" id="public-search-hint" style="padding: 0 var(--space-5) var(--space-3)">{{ searchHint() }}</p>
+            <p class="field__hint" id="public-search-hint" style="margin-top: var(--space-2)">{{ searchHint() }}</p>
           }
           @if (errorMessage()) {
-            <div style="padding: 0 var(--space-5) var(--space-3)">
-              <div class="callout callout--danger" role="alert"><sid3-icon name="alert" /><span class="callout__text">{{ errorMessage() }}</span></div>
+            <div style="margin-top: var(--space-3)">
+              <div class="callout callout--danger" role="alert">
+                <sid3-icon name="alert" />
+                <span class="callout__text">{{ errorMessage() }}</span>
+              </div>
             </div>
           }
 
           @if (visibleItems().length === 0) {
             <sid3-empty-state [icon]="search() ? 'search' : 'folder'" [title]="emptyMessage()" [compact]="true" />
+          } @else if (viewMode() === 'grid') {
+            <div class="pub-grid" style="margin-top: var(--space-4)" [attr.aria-busy]="isLoading()" [style.opacity]="isLoading() ? 0.6 : 1">
+              @for (item of visibleItems(); track item.id) {
+                <article class="pub-tile">
+                  <div class="pub-tile__top">
+                    <sid3-icon [class]="'file-icon' + (item.isFolder ? ' is-folder' : '')" [name]="icon(item)" size="lg" />
+                    <span class="mono text-xs muted">{{ item.isFolder ? 'Pasta' : bytes(item.sizeBytes) }}</span>
+                  </div>
+                  @if (item.isFolder) {
+                    <button class="btn btn--link truncate name-btn" type="button" (click)="openFolder(item.id)">
+                      <strong>{{ item.name }}</strong>
+                    </button>
+                  } @else if (item.previewKind) {
+                    <button class="btn btn--link truncate name-btn" type="button" (click)="openPreview(item)">
+                      <strong>{{ item.name }}</strong>
+                    </button>
+                  } @else {
+                    <strong class="truncate text-sm" [title]="item.name">{{ item.name }}</strong>
+                  }
+                  <div class="pub-tile__actions">
+                    @if (item.isFolder) {
+                      <a class="btn btn--sm" [href]="folderZipUrl(item.id)" rel="nofollow"><sid3-icon name="archive" size="sm" />ZIP</a>
+                    } @else {
+                      @if (item.previewKind) {
+                        <button class="btn btn--sm" type="button" (click)="openPreview(item)">
+                          <sid3-icon [name]="item.previewKind === 'image' ? 'eye' : 'play'" size="sm" />
+                          {{ item.previewKind === 'image' ? 'Ver' : 'Abrir' }}
+                        </button>
+                      }
+                      @if (item.downloadable) {
+                        <a class="btn btn--sm btn--primary" [href]="downloadUrl(item)" rel="nofollow">
+                          <sid3-icon name="download" size="sm" />Baixar
+                        </a>
+                      }
+                    }
+                  </div>
+                </article>
+              }
+            </div>
           } @else {
-            <div class="table-wrap" [attr.aria-busy]="isLoading()" [style.opacity]="isLoading() ? 0.6 : 1">
+            <div class="table-wrap" style="margin-top: var(--space-3)" [attr.aria-busy]="isLoading()" [style.opacity]="isLoading() ? 0.6 : 1">
               <table class="table table--responsive">
                 <thead>
                   <tr>
@@ -121,7 +207,7 @@ const PREVIEW_ICONS: Record<string, string> = { image: 'image', video: 'video', 
                           }
                         </div>
                       </td>
-                      <td class="num muted" data-label="Tamanho">{{ item.isFolder ? '—' : bytes(item.sizeBytes) }}</td>
+                      <td class="num mono muted" data-label="Tamanho">{{ item.isFolder ? '—' : bytes(item.sizeBytes) }}</td>
                       @if (asSearchItem(item); as result) {
                         <td data-label="Local">
                           @if (result.parentId) {
@@ -133,12 +219,16 @@ const PREVIEW_ICONS: Record<string, string> = { image: 'image', video: 'video', 
                           }
                         </td>
                       } @else {
-                        <td class="col-date" data-label="Modificado em">{{ item.modifiedTime ? (item.modifiedTime | date: 'dd/MM/yyyy HH:mm') : '—' }}</td>
+                        <td class="col-date mono text-xs" data-label="Modificado em">
+                          {{ item.modifiedTime ? (item.modifiedTime | date: 'dd/MM/yyyy HH:mm') : '—' }}
+                        </td>
                       }
                       <td class="col-actions">
                         <div class="cell-actions">
                           @if (item.isFolder) {
-                            <a class="btn btn--sm btn--ghost" [href]="folderZipUrl(item.id)" rel="nofollow" [attr.aria-label]="'Baixar ' + item.name + ' em ZIP'"><sid3-icon name="archive" />ZIP</a>
+                            <a class="btn btn--sm btn--ghost" [href]="folderZipUrl(item.id)" rel="nofollow" [attr.aria-label]="'Baixar ' + item.name + ' em ZIP'">
+                              <sid3-icon name="archive" />ZIP
+                            </a>
                           } @else {
                             @if (item.previewKind) {
                               <button class="btn btn--sm btn--ghost" type="button" (click)="openPreview(item)">
@@ -146,7 +236,7 @@ const PREVIEW_ICONS: Record<string, string> = { image: 'image', video: 'video', 
                               </button>
                             }
                             @if (item.downloadable) {
-                              <a class="btn btn--sm" [href]="downloadUrl(item)" [title]="item.exportExtension ? 'Baixa como .' + item.exportExtension : 'Baixar'" rel="nofollow">
+                              <a class="btn btn--sm" [href]="downloadUrl(item)" [title]="item.exportExtension ? 'Baixar como .' + item.exportExtension : 'Baixar'" rel="nofollow">
                                 <sid3-icon name="download" />Baixar
                               </a>
                             } @else {
@@ -160,22 +250,26 @@ const PREVIEW_ICONS: Record<string, string> = { image: 'image', video: 'video', 
                 </tbody>
               </table>
             </div>
+          }
 
-            @if (totalPages() > 1) {
-              <div class="table-footer">
-                <span></span>
-                <nav class="cluster" aria-label="Paginação">
-                  <button class="btn btn--sm btn--ghost" type="button" [disabled]="page() <= 1" (click)="goToPage(page() - 1)"><sid3-icon name="chev-left" />Anterior</button>
-                  <span class="tabular text-sm">Página {{ page() }} de {{ totalPages() }}</span>
-                  <button class="btn btn--sm btn--ghost" type="button" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Próxima<sid3-icon name="chev" /></button>
-                </nav>
-              </div>
-            }
+          @if (totalPages() > 1) {
+            <div class="table-footer">
+              <span></span>
+              <nav class="cluster" aria-label="Paginação">
+                <button class="btn btn--sm btn--ghost" type="button" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">
+                  <sid3-icon name="chev-left" />Anterior
+                </button>
+                <span class="tabular text-sm">Página {{ page() }} de {{ totalPages() }}</span>
+                <button class="btn btn--sm btn--ghost" type="button" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">
+                  Próxima<sid3-icon name="chev" />
+                </button>
+              </nav>
+            </div>
           }
         </section>
       }
 
-      <footer class="public__footer">Compartilhado via SID3</footer>
+      <footer class="public__footer">Portal de entrega segura · SID3 Horizon</footer>
     </main>
 
     @if (previewStartId(); as startId) {
@@ -194,8 +288,19 @@ const PREVIEW_ICONS: Record<string, string> = { image: 'image', video: 'video', 
       .file-name { align-items: center; display: flex; gap: var(--space-2); min-width: 0; }
       .file-icon { color: var(--color-muted); }
       .file-icon.is-folder { color: var(--color-accent-text); }
-      .name-btn { color: var(--color-ink); font-weight: var(--weight-regular); justify-content: flex-start; min-width: 0; }
+      .name-btn { color: var(--color-ink); font-weight: var(--weight-regular); justify-content: flex-start; min-width: 0; padding: 0; }
       .name-btn:hover { color: var(--color-accent-text); }
+      .pub-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+      .pub-tile {
+        background: var(--color-soft);
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-md);
+        display: grid;
+        gap: var(--space-3);
+        padding: var(--space-4);
+      }
+      .pub-tile__top { align-items: center; display: flex; justify-content: space-between; }
+      .pub-tile__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     `
   ],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -204,14 +309,15 @@ export class PublicSharePageComponent implements OnInit {
   private readonly shareLinksService = inject(ShareLinksService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
+  protected readonly theme = inject(ThemeService);
 
-  /** Token secreto do link, vindo da rota /s/:token. */
   private readonly token = signal(this.route.snapshot.paramMap.get('token') ?? '');
 
   protected readonly share = signal<PublicShare | null>(null);
   protected readonly folder = signal<PublicFolderList | null>(null);
   protected readonly search = signal<PublicSearchResult | null>(null);
   protected readonly page = signal(1);
+  protected readonly viewMode = signal<'list' | 'grid'>('list');
   protected readonly isLoading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly searchHint = signal<string | null>(null);
@@ -220,10 +326,8 @@ export class PublicSharePageComponent implements OnInit {
 
   protected readonly searchControl = new FormControl('', { nonNullable: true });
 
-  /** Itens da navegação por pastas (sem busca). */
   protected readonly items = computed<PublicShareItem[]>(() => this.folder()?.items ?? this.share()?.items ?? []);
   protected readonly visibleItems = computed<PublicShareItem[]>(() => this.search()?.items ?? this.items());
-  /** O visualizador percorre as mídias da lista que está na tela. */
   protected readonly previewableItems = computed(() => this.visibleItems().filter((item) => item.previewKind !== null));
   protected readonly totalPages = computed(() => {
     const listing = this.search() ?? this.folder();
@@ -259,12 +363,7 @@ export class PublicSharePageComponent implements OnInit {
       });
 
     this.searchControl.valueChanges
-      .pipe(
-        map((value) => value.trim()),
-        debounceTime(300),
-        distinctUntilChanged(),
-        takeUntilDestroyed(this.destroyRef)
-      )
+      .pipe(map((value) => value.trim()), debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
       .subscribe((query) => this.runSearch(query, 1));
 
     this.destroyRef.onDestroy(() => {
@@ -314,7 +413,6 @@ export class PublicSharePageComponent implements OnInit {
     this.errorMessage.set(null);
   }
 
-  /** Abrir uma pasta (também a partir de um resultado de busca) sai do modo de busca. */
   protected openFolder(folderId: string): void {
     this.leaveSearch();
     this.page.set(1);
@@ -402,7 +500,7 @@ export class PublicSharePageComponent implements OnInit {
       const apiMessage = error instanceof HttpErrorResponse ? (error.error as { message?: unknown } | null)?.message : null;
       return {
         title: 'Arquivos indisponíveis no momento',
-        message: typeof apiMessage === 'string' && apiMessage ? apiMessage : 'Quem compartilhou precisa reconectar a conta do Google Drive.'
+        message: typeof apiMessage === 'string' && apiMessage ? apiMessage : 'A conta de origem precisa ser reconectada pelo proprietário.'
       };
     }
     return { title: 'Não foi possível abrir o link', message: toApiErrorMessage(error) };

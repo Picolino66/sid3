@@ -11,26 +11,77 @@ import { IconComponent } from '../../shared/ui/icon.component';
   selector: 'sid3-google-callback-page',
   imports: [RouterLink, IconComponent, ErrorStateComponent],
   template: `
-    <section class="card" style="max-width: 560px; margin: var(--space-10) auto 0; width: 100%">
-      @if (isLoading()) {
-        <div class="state">
-          <span class="state__icon"><sid3-icon name="loader" size="lg" [spin]="true" /></span>
-          <h1 class="state__title">Concluindo a conexão com o Google Drive</h1>
-          <p class="state__text">Isso leva só alguns segundos.</p>
+    <div class="stack" style="max-width: 620px; margin: var(--space-8) auto 0; width: 100%">
+      <section class="card">
+        <header class="card__head">
+          <div>
+            <div class="hz-inspector__eyebrow">Autorização Google Drive</div>
+            <h1 class="card__title" style="margin-top: 4px">Handshake OAuth 2.0</h1>
+          </div>
+          <span class="chip" [class.chip--accent]="isLoading()" [class.chip--ok]="!isLoading() && !errorMessage()" [class.chip--danger]="!!errorMessage()">
+            {{ errorMessage() ? 'Interrompido' : isLoading() ? 'Processando' : 'Concluído' }}
+          </span>
+        </header>
+
+        <div class="callback-steps" aria-live="polite">
+          <div class="callback-step is-done">
+            <sid3-icon name="ok" size="sm" />
+            <span>1. Retorno recebido do provedor Google</span>
+          </div>
+          <div class="callback-step" [class.is-done]="!isLoading() && !errorMessage()" [class.is-error]="!!errorMessage()">
+            <sid3-icon [name]="errorMessage() ? 'alert' : isLoading() ? 'loader' : 'ok'" [spin]="isLoading()" size="sm" />
+            <span>2. Validação do state e armazenamento seguro dos tokens</span>
+          </div>
+          <div class="callback-step" [class.is-done]="!isLoading() && !errorMessage()">
+            <sid3-icon [name]="!isLoading() && !errorMessage() ? 'ok' : 'clock'" size="sm" />
+            <span>3. Disponibilização da conta no SID3</span>
+          </div>
         </div>
-      } @else if (errorMessage()) {
-        <sid3-error-state title="Não foi possível conectar o Google Drive" icon="plug" [message]="errorMessage()!" [retryable]="false">
-          <a class="btn btn--primary btn--sm" routerLink="/connections">Voltar para Conexões</a>
-        </sid3-error-state>
-      } @else {
-        <div class="state" role="status">
-          <span class="state__icon"><sid3-icon name="ok" size="lg" /></span>
-          <h1 class="state__title">Google Drive conectado</h1>
-          <p class="state__text">Redirecionando para Conexões...</p>
-        </div>
-      }
-    </section>
+
+        @if (errorMessage()) {
+          <div style="margin-top: var(--space-4)">
+            <sid3-error-state
+              title="Não foi possível concluir a conexão"
+              icon="plug"
+              [message]="errorMessage()!"
+              [retryable]="false"
+            >
+              <a class="btn btn--primary btn--sm" routerLink="/connections">Voltar para Conexões</a>
+              <a class="btn btn--sm" routerLink="/overview">Ir para o Início</a>
+            </sid3-error-state>
+          </div>
+        } @else if (!isLoading()) {
+          <div class="callout callout--ok" style="margin-top: var(--space-4)" role="status">
+            <sid3-icon name="ok" />
+            <span class="callout__text">Google Drive conectado com sucesso. Redirecionando para Conexões...</span>
+          </div>
+        }
+      </section>
+    </div>
   `,
+  styles: [
+    `
+      .callback-steps { display: grid; gap: var(--space-2); }
+      .callback-step {
+        align-items: center;
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-md);
+        color: var(--color-muted);
+        display: flex;
+        font-size: var(--text-sm);
+        gap: var(--space-3);
+        padding: var(--space-3);
+      }
+      .callback-step.is-done {
+        border-color: color-mix(in srgb, var(--color-success) 40%, var(--color-line));
+        color: var(--color-ink);
+      }
+      .callback-step.is-error {
+        border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line));
+        color: var(--color-danger);
+      }
+    `
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class GoogleCallbackPageComponent {
@@ -56,7 +107,7 @@ export class GoogleCallbackPageComponent {
         this.isLoading.set(false);
         this.errorMessage.set(
           providerError === 'access_denied'
-            ? 'A autorização foi cancelada no Google. Tente conectar de novo quando quiser.'
+            ? 'A autorização foi cancelada no Google. Você pode iniciar a conexão novamente quando quiser.'
             : `O Google recusou a autorização (${providerError}).`
         );
         return;
@@ -64,7 +115,7 @@ export class GoogleCallbackPageComponent {
 
       if (!code || !state) {
         this.isLoading.set(false);
-        this.errorMessage.set('O retorno do Google veio incompleto. Inicie a conexão de novo em Conexões.');
+        this.errorMessage.set('O retorno do Google veio incompleto. Inicie a conexão novamente em Conexões.');
         return;
       }
 

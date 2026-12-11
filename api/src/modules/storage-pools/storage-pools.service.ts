@@ -11,6 +11,7 @@ import { AddPoolMemberRequestDto } from './dto/add-pool-member-request.dto';
 import { CreateStoragePoolRequestDto } from './dto/create-storage-pool-request.dto';
 import { PoolMemberResponseDto } from './dto/pool-member-response.dto';
 import { StoragePoolResponseDto } from './dto/storage-pool-response.dto';
+import { UpdatePoolMemberRequestDto } from './dto/update-pool-member-request.dto';
 import { UpdateStoragePoolRequestDto } from './dto/update-storage-pool-request.dto';
 
 type RawMember = {
@@ -176,6 +177,32 @@ export class StoragePoolsService {
       }
       throw error;
     }
+  }
+
+  async updateMember(
+    ownerUserId: string,
+    poolId: string,
+    memberId: string,
+    dto: UpdatePoolMemberRequestDto
+  ): Promise<PoolMemberResponseDto> {
+    await this.findOwnedPool(ownerUserId, poolId);
+
+    const existing = await this.prisma.storagePoolMember.findFirst({
+      where: { id: memberId, poolId },
+      select: { id: true }
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Membro do pool não encontrado');
+    }
+
+    const updated = await this.prisma.storagePoolMember.update({
+      where: { id: memberId },
+      data: { weight: dto.weight },
+      select: this.memberSelect()
+    });
+
+    return this.toMemberResponse(updated);
   }
 
   async removeMember(ownerUserId: string, poolId: string, memberId: string): Promise<void> {

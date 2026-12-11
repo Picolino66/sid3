@@ -20,6 +20,7 @@ import { StorageProviderRegistry } from '../storage-providers/storage-provider.r
 import { StorageProviderIntegrationCredentials } from '../storage-providers/dto/storage-provider.types';
 import { ConnectionHealthService } from '../storage-providers/connection-health.service';
 import { ObjectListResponseDto } from './dto/object-list-response.dto';
+import { BatchDeleteObjectsResponseDto } from './dto/batch-delete-objects-request.dto';
 import { StorageObjectResponseDto } from './dto/storage-object-response.dto';
 import { UploadObjectRequestDto } from './dto/upload-object-request.dto';
 import { SignedDownloadUrlResponseDto } from './dto/signed-download-url-response.dto';
@@ -37,6 +38,9 @@ type ListObjectsQuery = {
   limit?: string;
   cursor?: string;
   delimiter?: string;
+  q?: string;
+  contentType?: string;
+  status?: StorageObjectStatus;
 };
 
 type ListObjectsOptions = {
@@ -44,6 +48,8 @@ type ListObjectsOptions = {
   includeDownloadUrls?: boolean;
   /** Prefixo público da API usado para montar as URLs assinadas. */
   downloadUrlBase?: string;
+  /** Inclui identidade básica da conexão onde os bytes residem (painel JWT). */
+  includeConnectionInfo?: boolean;
 };
 
 type PersistedObject = {
@@ -58,6 +64,11 @@ type PersistedObject = {
   status: StorageObjectStatus;
   createdAt: Date;
   updatedAt: Date;
+  resolvedIntegration?: {
+    id: string;
+    displayName: string | null;
+    providerAccountEmail: string | null;
+  } | null;
 };
 
 type BucketIntegrationCredentials = {
@@ -125,9 +136,11 @@ export class ObjectsService {
       throw new BadRequestException('O único delimitador suportado é "/"');
     }
 
-    const page = query.delimiter === '/'
-      ? await this.listFolderLevel(access.projectId, bucketId, prefix, limit, query.cursor)
-      : await this.listFlat(access.projectId, bucketId, prefix, limit, query.cursor);
+    const hasSearchFilters = Boolean(query.q?.trim() || query.contentType?.trim() || query.status);
+    const page =
+      query.delimiter === '/' && !hasSearchFilters
+        ? await this.listFolderLevel(access.projectId, bucketId, prefix, limit, query.cursor, options)
+        : await this.listFlat(access.projectId, bucketId, prefix, limit, query.cursor, query, options);
 
     await this.logOperation(access, bucketId, null, OperationType.LIST, OperationStatus.SUCCESS);
 
@@ -139,14 +152,39 @@ export class ObjectsService {
   }
 
   /** Lista em ordem de envio (mais recentes primeiro) com cursor por (createdAt, id). */
-  private async listFlat(projectId: string, bucketId: string, prefix: string, limit: number, cursor?: string) {
+  private async listFlat(
+    projectId: string,
+    bucketId: string,
+    prefix: string,
+    limit: number,
+    cursor?: string,
+    query: ListObjectsQuery = {},
+    options: ListObjectsOptions = {}
+  ) {
     const position = cursor ? this.decodeCursor<{ c: string; i: string }>(cursor) : null;
+    const search = query.q?.trim();
+    const contentType = query.contentType?.trim();
+
     const objects = await this.prisma.storageObject.findMany({
       where: {
         projectId,
         bucketId,
         deletedAt: null,
         ...(prefix ? { key: { startsWith: prefix } } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(contentType
+          ? contentType.endsWith('/')
+            ? { contentType: { startsWith: contentType } }
+            : { contentType }
+          : {}),
+        ...(search
+          ? {
+              OR: [
+                { key: { contains: search, mode: 'insensitive' } },
+                { fileName: { contains: search, mode: 'insensitive' } }
+              ]
+            }
+          : {}),
         ...(position
           ? {
               OR: [
@@ -158,7 +196,7 @@ export class ObjectsService {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
-      select: this.storageObjectSelect()
+      select: this.storageObjectSelect(Boolean(options.includeConnectionInfo))
     });
 
     const hasMore = objects.length > limit;
@@ -173,7 +211,14 @@ export class ObjectsService {
   }
 
   /** Navegação por pastas: subpastas do prefixo + arquivos diretamente nele, em ordem alfabética de chave. */
-  private async listFolderLevel(projectId: string, bucketId: string, prefix: string, limit: number, cursor?: string) {
+  private async listFolderLevel(
+    projectId: string,
+    bucketId: string,
+    prefix: string,
+    limit: number,
+    cursor?: string,
+    options: ListObjectsOptions = {}
+  ) {
     const afterKey = cursor ? this.decodeCursor<{ k: string }>(cursor).k : null;
     const prefixLength = prefix.length;
 
@@ -212,7 +257,10 @@ export class ObjectsService {
     const hasMore = rows.length > limit;
     const ids = (hasMore ? rows.slice(0, limit) : rows).map((row) => row.id);
     const objects = ids.length
-      ? await this.prisma.storageObject.findMany({ where: { id: { in: ids } }, select: this.storageObjectSelect() })
+      ? await this.prisma.storageObject.findMany({
+          where: { id: { in: ids } },
+          select: this.storageObjectSelect(Boolean(options.includeConnectionInfo))
+        })
       : [];
     objects.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const last = objects.at(-1);
@@ -394,6 +442,31 @@ export class ObjectsService {
       select: { id: true }
     });
     await this.logOperation(apiKey, bucketId, objectId, OperationType.DELETE, OperationStatus.SUCCESS);
+  }
+
+  async batchDeleteObjects(
+    access: ObjectAccessContext,
+    bucketId: string,
+    objectIds: string[]
+  ): Promise<BatchDeleteObjectsResponseDto> {
+    await this.getAuthorizedBucket(access.projectId, bucketId);
+    const uniqueIds = [...new Set(objectIds)];
+    const deletedIds: string[] = [];
+    const failed: { id: string; reason: string }[] = [];
+
+    for (const objectId of uniqueIds) {
+      try {
+        await this.deleteObject(access, bucketId, objectId);
+        deletedIds.push(objectId);
+      } catch (error) {
+        failed.push({
+          id: objectId,
+          reason: error instanceof Error ? error.message : 'Falha ao excluir arquivo'
+        });
+      }
+    }
+
+    return { deletedIds, failed };
   }
 
   private async getAuthorizedBucket(projectId: string, bucketId: string): Promise<BucketWithIntegration> {
@@ -747,6 +820,13 @@ export class ObjectsService {
 
     return {
       ...(downloadUrl !== undefined ? { downloadUrl } : {}),
+      ...(options.includeConnectionInfo
+        ? {
+            resolvedConnectionId: storageObject.resolvedIntegration?.id ?? null,
+            resolvedConnectionName: storageObject.resolvedIntegration?.displayName ?? null,
+            resolvedConnectionEmail: storageObject.resolvedIntegration?.providerAccountEmail ?? null
+          }
+        : {}),
       id: storageObject.id,
       bucketId: storageObject.bucketId,
       key: storageObject.key,
@@ -770,7 +850,7 @@ export class ObjectsService {
     return `${base}/buckets/${storageObject.bucketId}/objects/${storageObject.id}/download?token=${encodeURIComponent(signed.token)}`;
   }
 
-  private storageObjectSelect() {
+  private storageObjectSelect(includeConnectionInfo = false) {
     return {
       id: true,
       projectId: true,
@@ -782,7 +862,18 @@ export class ObjectsService {
       checksumSha256: true,
       status: true,
       createdAt: true,
-      updatedAt: true
+      updatedAt: true,
+      ...(includeConnectionInfo
+        ? {
+            resolvedIntegration: {
+              select: {
+                id: true,
+                displayName: true,
+                providerAccountEmail: true
+              }
+            }
+          }
+        : {})
     };
   }
 

@@ -6,6 +6,7 @@ import { StatsService } from './stats.service';
 @Module({
   imports: [StorageProvidersModule],
   controllers: [StatsController],
-  providers: [StatsService]
+  providers: [StatsService],
+  exports: [StatsService]
 })
 export class StatsModule {}

@@ -19,40 +19,99 @@ export class ProjectOverviewService {
     const since = new Date(Date.now() - DAY_MS);
     const liveObjects = { projectId, deletedAt: null, status: { not: StorageObjectStatus.DELETED } };
 
-    const [links, buckets, objectAggregate, activeApiKeyCount, failedUploads24h, uploads24h, objectsByConnection] =
-      await Promise.all([
-        this.prisma.projectConnection.findMany({
-          where: { projectId },
-          select: {
-            providerIntegration: {
-              select: { id: true, displayName: true, status: true, lastError: true, sid3RootFolderStatus: true }
-            }
+    const [
+      links,
+      buckets,
+      objectAggregate,
+      activeApiKeyCount,
+      failedUploads24h,
+      uploads24h,
+      objectsByConnection,
+      poolCount,
+      bucketObjectAgg,
+      ops24hRows,
+      recentLogRows
+    ] = await Promise.all([
+      this.prisma.projectConnection.findMany({
+        where: { projectId },
+        select: {
+          providerIntegration: {
+            select: { id: true, displayName: true, status: true, lastError: true, sid3RootFolderStatus: true }
           }
-        }),
-        this.prisma.bucket.findMany({
-          where: { projectId },
-          select: {
-            id: true,
-            name: true,
-            providerIntegrationId: true,
-            storagePoolId: true,
-            providerIntegration: { select: { id: true, displayName: true, status: true } }
+        }
+      }),
+      this.prisma.bucket.findMany({
+        where: { projectId },
+        orderBy: { updatedAt: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          providerIntegrationId: true,
+          storagePoolId: true,
+          updatedAt: true,
+          providerIntegration: { select: { id: true, displayName: true, status: true } },
+          storagePool: { select: { id: true, name: true } }
+        }
+      }),
+      this.prisma.storageObject.aggregate({ where: liveObjects, _count: { _all: true }, _sum: { sizeBytes: true } }),
+      this.prisma.apiKey.count({ where: { projectId, revokedAt: null } }),
+      this.prisma.operationLog.count({
+        where: { projectId, operation: OperationType.UPLOAD, status: OperationStatus.FAILED, createdAt: { gte: since } }
+      }),
+      this.prisma.operationLog.count({
+        where: { projectId, operation: OperationType.UPLOAD, status: OperationStatus.SUCCESS, createdAt: { gte: since } }
+      }),
+      this.prisma.storageObject.groupBy({
+        by: ['resolvedIntegrationId'],
+        where: { ...liveObjects, status: StorageObjectStatus.AVAILABLE },
+        _count: { _all: true }
+      }),
+      this.prisma.storagePool.count({ where: { projectId } }),
+      this.prisma.storageObject.groupBy({
+        by: ['bucketId'],
+        where: liveObjects,
+        _count: { _all: true },
+        _sum: { sizeBytes: true }
+      }),
+      this.prisma.operationLog.groupBy({
+        by: ['operation', 'status'],
+        where: { projectId, createdAt: { gte: since } },
+        _count: { _all: true }
+      }),
+      this.prisma.operationLog.findMany({
+        where: { projectId },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+        select: {
+          id: true,
+          projectId: true,
+          userId: true,
+          apiKeyId: true,
+          bucketId: true,
+          objectId: true,
+          bucket: { select: { name: true } },
+          object: { select: { key: true, fileName: true } },
+          apiKey: { select: { name: true, prefix: true } },
+          operation: true,
+          status: true,
+          provider: true,
+          errorCode: true,
+          requestId: true,
+          createdAt: true
+        }
+      })
+    ]);
+
+    const linkedConnectionIds = links.map((link) => link.providerIntegration.id);
+    const shareLinkCount = linkedConnectionIds.length
+      ? await this.prisma.shareLink.count({
+          where: {
+            ownerUserId,
+            providerIntegrationId: { in: linkedConnectionIds },
+            revokedAt: null
           }
-        }),
-        this.prisma.storageObject.aggregate({ where: liveObjects, _count: { _all: true }, _sum: { sizeBytes: true } }),
-        this.prisma.apiKey.count({ where: { projectId, revokedAt: null } }),
-        this.prisma.operationLog.count({
-          where: { projectId, operation: OperationType.UPLOAD, status: OperationStatus.FAILED, createdAt: { gte: since } }
-        }),
-        this.prisma.operationLog.count({
-          where: { projectId, operation: OperationType.UPLOAD, status: OperationStatus.SUCCESS, createdAt: { gte: since } }
-        }),
-        this.prisma.storageObject.groupBy({
-          by: ['resolvedIntegrationId'],
-          where: { ...liveObjects, status: StorageObjectStatus.AVAILABLE },
-          _count: { _all: true }
         })
-      ]);
+      : 0;
 
     const linkedIds = new Set(links.map((link) => link.providerIntegration.id));
     const alerts: ProjectAlertDto[] = [];
@@ -104,6 +163,58 @@ export class ProjectOverviewService {
         message: `${failedUploads24h} envio(s) falharam nas últimas 24h. Veja os detalhes em Logs.` });
     }
 
+    const bucketAggMap = new Map(
+      bucketObjectAgg.map((row) => [
+        row.bucketId,
+        { count: row._count._all, bytes: Number(row._sum.sizeBytes ?? 0n) }
+      ])
+    );
+
+    const operations24h = { uploads: 0, downloads: 0, deletes: 0, lists: 0, failures: 0 };
+    for (const row of ops24hRows) {
+      if (row.status === OperationStatus.FAILED) {
+        operations24h.failures += row._count._all;
+      }
+      if (row.operation === OperationType.UPLOAD) operations24h.uploads += row._count._all;
+      else if (row.operation === OperationType.DOWNLOAD) operations24h.downloads += row._count._all;
+      else if (row.operation === OperationType.DELETE) operations24h.deletes += row._count._all;
+      else if (row.operation === OperationType.LIST) operations24h.lists += row._count._all;
+    }
+
+    const recentBuckets = buckets.slice(0, 4).map((bucket) => {
+      const stats = bucketAggMap.get(bucket.id);
+      return {
+        id: bucket.id,
+        name: bucket.name,
+        objectCount: stats?.count ?? 0,
+        sizeBytes: stats?.bytes ?? 0,
+        destinationLabel: bucket.storagePool
+          ? `Pool: ${bucket.storagePool.name}`
+          : bucket.providerIntegration?.displayName ?? 'Google Drive',
+        updatedAt: bucket.updatedAt.toISOString()
+      };
+    });
+
+    const recentLogs = recentLogRows.map((log) => ({
+      id: log.id,
+      projectId: log.projectId,
+      apiKeyId: log.apiKeyId,
+      bucketId: log.bucketId,
+      objectId: log.objectId,
+      bucketName: log.bucket?.name ?? null,
+      objectKey: log.object?.key ?? null,
+      objectFileName: log.object?.fileName ?? null,
+      apiKeyName: log.apiKey?.name ?? null,
+      apiKeyPrefix: log.apiKey?.prefix ?? null,
+      actorType: (log.apiKeyId ? 'API_KEY' : log.userId ? 'USER' : 'SYSTEM') as 'API_KEY' | 'USER' | 'SYSTEM',
+      operation: log.operation,
+      status: log.status,
+      provider: log.provider,
+      errorCode: log.errorCode,
+      requestId: log.requestId,
+      createdAt: log.createdAt.toISOString()
+    }));
+
     const objectCount = objectAggregate._count._all;
     return {
       projectId: project.id,
@@ -113,6 +224,8 @@ export class ProjectOverviewService {
         totalBytes: Number(objectAggregate._sum.sizeBytes ?? 0n),
         bucketCount: buckets.length,
         connectionCount: links.length,
+        poolCount,
+        shareLinkCount,
         activeApiKeyCount,
         failedUploads24h,
         uploads24h
@@ -123,7 +236,10 @@ export class ProjectOverviewService {
         hasApiKey: activeApiKeyCount > 0,
         hasObject: objectCount > 0
       },
-      alerts: alerts.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+      alerts: alerts.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
+      operations24h,
+      recentBuckets,
+      recentLogs
     };
   }
 

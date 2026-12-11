@@ -2,7 +2,7 @@
 
 > **Documento Gerado pelo Autonomous Software Orchestrator**  
 > **Classificação**: Produto SaaS | **Complexidade**: Alta | **Criticidade**: Alta  
-> **Fase Atual da Esteira**: **F5 — Engineering Execution** (Baseline Local Validado; Pendente Smoke Test Real)  
+> **Última Reconciliação (`ai-docs-self-healing`)**: Dezembro/2026 — **Project Horizon 2027** (Backend evoluído + Angular Horizon Adaptive Infrastructure Studio; QA visual em navegador aprovado, pendente apenas smoke test OAuth real com conta Google Cloud de produção).  
 > **Último Snapshot Estável**: [O4 — UX & Planning](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/orchestration/snapshots/O4-ux-planning.md)  
 > **Rastreabilidade Canônica**: [context.json](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/orchestration/context.json) | [AGENT.md](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/AGENT.md)
 
@@ -230,69 +230,43 @@ O backend divide-se em 10 módulos funcionais dentro de [`api/src/modules/`](fil
 - **Rastreabilidade**: Registra todas as chamadas operacionais (`UPLOAD`, `DOWNLOAD`, `LIST`, `DELETE`, `OAUTH_CONNECT`, `OAUTH_REVOKE`, `API_KEY_CREATE`, `API_KEY_REVOKE`).
 - **Segurança de Auditoria**: Nunca armazena dados binários, segredos, senhas ou tokens; armazena `requestId`, status (`SUCCESS` ou `FAILED`), código de erro padronizado e timestamps com índices eficientes para paginação.
 
+### 3.11. Módulos Complementares & Evoluções Horizon 2027 (`DriveIndex`, `ShareLinks`, `Search`, `Topology`)
+- **Vínculos Projeto ↔ Conexão ([`ADR-0013`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/orchestration/adr/ADR-0013-projetos-e-conexoes-independentes.md))**: Relação muitos-para-muitos via `ProjectConnection`, permitindo que múltiplas contas Google Drive participem de vários projetos simultaneamente.
+- **Índice Meu Drive (`DriveIndexModule`)**: Varredura completa + atualização incremental via Changes API com exportação Google Docs e streaming ZIP ([`drive-index/index.md`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/modules/drive-index/index.md)).
+- **Links Públicos Controlados (`ShareLinksModule`)**: Portais públicos temporários ou revogáveis (`/s/:token`) com fallback `mpegts.js` e busca ([`share-links/index.md`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/modules/share-links/index.md)).
+- **Topologia & Busca Universal (`ProjectTopologyService`, `SearchModule`)**: Grafo `GET /projects/:projectId/topology` (cota em cache + saúde + arestas de dependência) e busca `GET /search` multi-entidade isolada por `userId`, além de operações em lote (`batch-delete`) e `sign-download` no painel (`OwnerObjectsController`).
+
 ---
 
 ## 4. Contratos de Interface & Modelo de Dados
 
 ### 4.1. Modelo Relacional Prisma ([schema.prisma](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/api/prisma/schema.prisma))
 
-O esquema do banco de dados possui 11 entidades principais:
-```
-User (1) ───────────< Project (N)
-User (1) ───────────< ProviderIntegration (N)
-User (1) ───────────< OAuthState (N)
-Project (1) ────────< ApiKey (N)
-Project (1) ────────< StoragePool (N)
-Project (1) ────────< Bucket (N)
-StoragePool (1) ────< StoragePoolMember (N) >──── (1) ProviderIntegration
-Bucket (1) ─────────< BucketFolderRef (N)   >──── (1) ProviderIntegration
-Bucket (1) ─────────< StorageObject (N)
-StorageObject (N) ──> ProviderIntegration (resolvedIntegrationId)
-Project (1) ────────< OperationLog (N)
-```
-
-#### Destaques do Esquema:
-1. **`ProviderIntegration`**:
-   - Campos `sid3RootFolderRef` (ID da pasta raiz no Drive) e `sid3RootFolderStatus` (`NOT_RESOLVED`, `PENDING_CONFIRMATION`, `CONFIRMED`).
-   - Tokens criptografados: `encryptedAccessToken` e `encryptedRefreshToken`.
-2. **`BucketFolderRef`**:
-   - Chave composta única `@@unique([bucketId, providerIntegrationId])`. Mantém o mapeamento em cache da pasta física de cada bucket por Drive de um pool.
-3. **`StorageObject`**:
-   - `sizeBytes`: Armazenado como `BigInt` para suportar arquivos gigantes sem truncamento de precisão de 32 bits.
-   - `checksumSha256`: Hash do conteúdo para integridade.
-   - `resolvedIntegrationId`: Chave estrangeira que ancora o objeto à conta exata do Google Drive onde os bytes físicos residem.
+O esquema do banco de dados contempla entidades para identidade, projetos, vínculos N:N (`ProjectConnection`), conexões (`ProviderIntegration`), chaves (`ApiKey`), pools (`StoragePool` / `StoragePoolMember`), buckets (`Bucket` / `BucketFolderRef`), objetos (`StorageObject`), índice do Drive (`DriveIndexEntry`), compartilhamentos (`ShareLink` / `ShareLinkItem`) e auditoria (`OperationLog`).
 
 ### 4.2. Contrato OpenAPI 3.0.3 ([openapi-v1.yaml](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/contracts/openapi-v1.yaml))
-- Validado via script formal [`validate-openapi.mjs`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/scripts/validate-openapi.mjs) utilizando `@apidevtools/swagger-parser`.
-- Total de **15 caminhos (paths)** e **20 esquemas estruturais**.
-
-#### ⚠️ Ponto de Atenção Arquitetural (Drift de Contrato Identificado):
-A especificação OpenAPI em [`docs/contracts/openapi-v1.yaml`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/contracts/openapi-v1.yaml) ainda referencia o prefixo de rota legado `/integrations/*`, enquanto a implementação no código da API e no Dashboard migrou para `/connections/*` ([ADR-0007](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/orchestration/adr/ADR-0007-multi-drive-per-user.md)). Além disso, endpoints recentes como `/connections/:id/sid3-root/confirm` e a rota de Storage Pools precisam ser integrados ao OpenAPI para zerar o drift.
+- Validado formalmente via [`validate-openapi.mjs`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/scripts/validate-openapi.mjs) utilizando `@apidevtools/swagger-parser`.
+- Total sincronizado: **55 caminhos (paths)** e **53 esquemas estruturais** (incluindo `/connections/*`, `/projects/:projectId/topology`, `/search`, `/drive/*`, `/share-links/*`, `/public/shares/*`, `/storage-pools/*` e `batch-delete`).
 
 ---
 
-## 5. Frontend Dashboard (Angular 21)
+## 5. Frontend Dashboard (Angular + Horizon 2027)
 
-O frontend em [`dashboard/`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard) implementa uma interface moderna, densa e utilitária para operação técnica do sistema.
+O frontend em [`dashboard/`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard) implementa o **SID3 Horizon 2027 — Adaptive Infrastructure Studio** ([horizon-2027-architecture.md](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/ux/horizon-2027-architecture.md) e [design-system.md](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/docs/ux/design-system.md)).
 
 ### 5.1. Destaques Arquiteturais do Frontend
-- **100% Standalone Components**: Sem uso de `NgModule` legado; componentes importam diretamente suas dependências.
-- **Reatividade com Signals**: Uso extensivo de `signal()`, `computed()` e `ChangeDetectionStrategy.OnPush` em todas as páginas, resultando em menor consumo de CPU e renderização instantânea.
-- **Configuração de Runtime Dinâmica**: Script [`write-dashboard-runtime-config.mjs`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/scripts/write-dashboard-runtime-config.mjs) gera em tempo de build/execução o arquivo `public/runtime-config.js` injetando a variável `SID3_API_BASE_URL` sem necessidade de recompilação da imagem Docker.
-- **Interceptor de Autenticação**: [`auth.interceptor.ts`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard/src/app/core/auth/auth.interceptor.ts) anexa automaticamente o Bearer Token JWT e redireciona para o login em caso de HTTP 401.
+- **100% Standalone Components & Signals**: Renderização `OnPush`, Signal state, `WorkspacePreferencesService` (densidades e recentes), `TransferCenterService` e `UniversalCommandService` (`Ctrl+K`).
+- **Configuração de Runtime Dinâmica**: [`write-dashboard-runtime-config.mjs`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/scripts/write-dashboard-runtime-config.mjs) injeta `SID3_API_BASE_URL` no bundle e no Playground/Snippets em `/docs`.
+- **Design System Tokenizado**: Temas *Mineral Daylight* (Claro) e *Obsidian Telemetry* (Escuro) com zero cores literais fora de `tokens.css`.
 
-### 5.2. Mapa de Rotas & Telas Implementadas ([app.routes.ts](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard/src/app/app.routes.ts))
-1. `/login` e `/register`: Autenticação e criação de conta.
-2. `/projects`: Seleção e criação de projetos com checklist guiado de onboarding.
-3. `/connections`: Listagem de contas Google Drive, status de conexão, renomeação de Drive, fluxo OAuth e o **novo diálogo modal de resolução de pasta `sid3` pré-existente**.
-4. `/connections/google/callback`: Rota que recebe o código de consentimento do Google e conclui a amarração com a API.
-5. `/api-keys`: Criação, listagem, revogação e regeneração *in-place* com banner amarelo e botão de cópia única do segredo.
-6. `/buckets`: Criação e listagem de buckets virtuais vinculados a conexões ou pools.
-7. `/storage-pools`: Gestão de pools multi-drive, inclusão/remoção de contas membro e alternância de estratégia (`ROUND_ROBIN`, `FILL_FIRST`, `WEIGHTED`).
-8. `/files`: Gerenciador de arquivos completo com seletor de projeto/bucket/API Key, upload multipart, filtro por prefixo, download nativo no navegador e exclusão.
-9. `/stats`: Dashboard de volumetria interna combinada com a exibição gráfica da cota real disponível e utilizada no Google Drive.
-10. `/logs`: Tabela de auditoria em ordem cronológica reversa com paginação e filtros operacionais.
-11. `/docs`: Guia de integração incorporado na interface.
+### 5.2. Mapa de Rotas & Experiência Horizon 2027 ([app.routes.ts](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/dashboard/src/app/app.routes.ts))
+1. `/login` e `/register`: Auth Split Showcase com arquitetura do SID3 e medidor de senha.
+2. `/overview`: Centro Operacional + Launchpad de 4 passos com criação inline de projeto/bucket e envio rápido.
+3. `/storage` e `/stats`: Storage Canvas interativo (`Drives → Pools → Buckets`), Matriz Operacional, Telemetria de Capacidade e `<sid3-resource-inspector>`.
+4. `/files`: File Workspace (Lista/Grade/Compacta, seleção em lote, dropzone ligada ao Transfer Center, URL assinada temporária e snippets).
+5. `/drive`, `/share-links` e `/s/:token`: Explorador Meu Drive somente leitura, gestão de links e Portal Público Editorial com Lista/Grade e alternador Claro/Escuro.
+6. `/projects` e `/connections` (e `/connections/google/callback`): Gestão de workspaces e estúdio de contas OAuth Google.
+7. `/api-keys`, `/docs` e `/logs`: API Keys Zero-Knowledge, Docs contextual + API Playground seguro em memória, e Live Operations diagnóstico.
 
 ---
 
@@ -301,26 +275,14 @@ O frontend em [`dashboard/`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Pro
 ### 6.1. Política Estrita de Execução de Testes em Máquina Local
 > [!CAUTION]
 > **Diretriz Crítica de Execução de Testes (Proteção de Recursos)**:  
-> **NUNCA** execute a suíte de testes completa do Jest simultaneamente com workers paralelos na máquina de desenvolvimento local (`pnpm test` global com múltiplos workers trava a máquina do usuário por contenção de CPU e estouro de memória).  
-> **Padrão Obrigatório**: Os testes devem ser executados em modo serial e/ou por arquivo específico com `--runInBand`:
+> **NUNCA** execute a suíte de testes do Jest com workers paralelos na máquina local. Utilize `--runInBand` (já configurado em [`api/package.json`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/api/package.json)):
 > ```bash
-> pnpm --filter @sid3/api test -- src/modules/<modulo>/<arquivo>.spec.ts --runInBand
+> cd api && pnpm test:coverage
 > ```
 
-### 6.2. Status da Cobertura de Código no Backend
-O projeto possui um limiar mínimo global de **80% de cobertura** configurado no Jest para os testes comportamentais de serviços, guards e adaptadores.
-
-Na última rodada serial de verificação:
-- **Statements**: 95.6% (aprovado)
-- **Branches**: 80.62% (aprovado)
-- **Functions**: 98.95% (aprovado)
-- **Lines**: 95.18% (aprovado)
-- **Status Geral**: **PASS**
-
-Testes recentes de regressão executados com sucesso durante esta análise:
-- [`connections.service.spec.ts`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/api/src/modules/connections/connections.service.spec.ts): 18/18 testes passando (15.9s).
-- [`objects.service.spec.ts`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/api/src/modules/objects/objects.service.spec.ts): 25/25 testes passando (12.8s), cobrindo resolução lazy da pasta `sid3`, tolerância a lixeira do Drive e tratamento de conflitos.
-- [`storage-pools.service.spec.ts`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/api/src/modules/storage-pools/storage-pools.service.spec.ts): 16/16 testes passando (11.4s), cobrindo regras de roteamento e integridade de membros.
+### 6.2. Status da Cobertura de Código
+- **Backend (`api/`, 32 suítes / 278 testes em série)**: Statements **90.9%** | Branches **80.85%** | Functions **89.73%** | Lines **91.13%** (limiar mínimo 80% aprovado).
+- **Frontend (`dashboard/`, 6 suítes / 13 testes `tsx --test`)**: 100% aprovados; auditoria de tokens CSS com **0** violações; bundle inicial **98.43 kB** gzipped.
 
 ### 6.3. Verificações de Segurança & CI/CD
 - **GitHub Actions**: Pipeline em [`.github/workflows/ci.yml`](file:///home/isaiasgr/%C3%81rea%20de%20trabalho/Projetos/github/SID3/.github/workflows/ci.yml) com três jobs independentes:

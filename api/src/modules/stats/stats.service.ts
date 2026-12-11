@@ -241,6 +241,19 @@ export class StatsService {
     );
   }
 
+  async getQuotaSnapshot(
+    connectionId: string,
+    credentials: {
+      provider: any;
+      encryptedAccessToken: string;
+      encryptedRefreshToken: string | null;
+      tokenExpiresAt: Date | null;
+    },
+    force = false
+  ): Promise<DriveQuotaData | null> {
+    return this.getCachedDriveQuota(connectionId, credentials, force);
+  }
+
   private async getCachedDriveQuota(
     connectionId: string,
     credentials: {

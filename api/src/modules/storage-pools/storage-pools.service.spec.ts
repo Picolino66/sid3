@@ -27,6 +27,7 @@ type ProviderIntegrationDelegateMock = {
 type StoragePoolMemberDelegateMock = {
   create: jest.Mock;
   findFirst: jest.Mock;
+  update: jest.Mock;
   delete: jest.Mock;
 };
 
@@ -89,6 +90,7 @@ describe(StoragePoolsService.name, () => {
     storagePoolMemberDelegate = {
       create: jest.fn(),
       findFirst: jest.fn(),
+      update: jest.fn(),
       delete: jest.fn()
     };
 
@@ -209,6 +211,28 @@ describe(StoragePoolsService.name, () => {
       select: expect.any(Object)
     });
     expect(response.weight).toBe(2);
+  });
+
+  it('updates member weight in an owned pool', async () => {
+    storagePoolMemberDelegate.findFirst.mockResolvedValue({ id: memberId });
+    storagePoolMemberDelegate.update.mockResolvedValue({ ...persistedMember, weight: 5 });
+
+    const response = await service.updateMember(ownerUserId, poolId, memberId, { weight: 5 });
+
+    expect(storagePoolMemberDelegate.update).toHaveBeenCalledWith({
+      where: { id: memberId },
+      data: { weight: 5 },
+      select: expect.any(Object)
+    });
+    expect(response.weight).toBe(5);
+  });
+
+  it('rejects updating an unknown member', async () => {
+    storagePoolMemberDelegate.findFirst.mockResolvedValue(null);
+
+    await expect(service.updateMember(ownerUserId, poolId, memberId, { weight: 3 })).rejects.toBeInstanceOf(
+      NotFoundException
+    );
   });
 
   it('removes a member from an owned pool', async () => {

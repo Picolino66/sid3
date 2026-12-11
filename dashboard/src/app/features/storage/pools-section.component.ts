@@ -13,12 +13,12 @@ import { PoolRoutingStrategy, StoragePool } from '../storage-pools/storage-pool.
 import { StoragePoolsService } from '../storage-pools/storage-pools.service';
 
 const STRATEGY_LABELS: Record<PoolRoutingStrategy, string> = {
-  ROUND_ROBIN: 'Alternar entre contas',
-  FILL_FIRST: 'Encher uma conta por vez',
-  WEIGHTED: 'Proporcional ao peso'
+  ROUND_ROBIN: 'Alternar entre contas (Round Robin)',
+  FILL_FIRST: 'Menor carga primeiro (Fill First)',
+  WEIGHTED: 'Proporcional ao peso (Weighted)'
 };
 
-/** Pools (avançado): distribuem os envios de um bucket entre várias contas do projeto. */
+/** Pools: distribuem os envios de um bucket entre várias contas do projeto. */
 @Component({
   selector: 'sid3-pools-section',
   imports: [ReactiveFormsModule, FieldErrorComponent, IconComponent, MenuComponent],
@@ -26,7 +26,7 @@ const STRATEGY_LABELS: Record<PoolRoutingStrategy, string> = {
     <details class="card disclosure" [open]="pools().length > 0">
       <summary>
         <div>
-          <h2 class="card__title cluster" style="gap: var(--space-2)">Pools de armazenamento <span class="tag">Avançado</span></h2>
+          <h2 class="card__title cluster" style="gap: var(--space-2)">Pools de armazenamento <span class="tag">Multi-Drive</span></h2>
           <p class="card__desc">Distribua os envios de um bucket entre várias contas do projeto.</p>
         </div>
         <sid3-icon class="disclosure__chev" name="chev" />
@@ -38,7 +38,17 @@ const STRATEGY_LABELS: Record<PoolRoutingStrategy, string> = {
             <header class="pool__header">
               <div class="cluster" style="gap: var(--space-2); min-width: 0">
                 <strong class="truncate">{{ pool.name }}</strong>
-                <span class="chip chip--neutral">{{ strategyLabel(pool.strategy) }}</span>
+                <select
+                  class="select select--sm"
+                  style="width: auto"
+                  [value]="pool.strategy"
+                  [attr.aria-label]="'Estratégia do pool ' + pool.name"
+                  (change)="changeStrategy(pool, $any($event.target).value)"
+                >
+                  @for (strategy of strategies; track strategy) {
+                    <option [value]="strategy" [selected]="strategy === pool.strategy">{{ strategyLabel(strategy) }}</option>
+                  }
+                </select>
               </div>
               <div class="cluster" style="gap: var(--space-1)">
                 @if (availableFor(pool).length > 0) {
@@ -51,7 +61,9 @@ const STRATEGY_LABELS: Record<PoolRoutingStrategy, string> = {
                   </sid3-menu>
                 }
                 <sid3-menu [label]="'Ações do pool ' + pool.name">
-                  <button class="menu-item menu-item--danger" type="button" role="menuitem" (click)="deletePool(pool)"><sid3-icon name="trash" />Excluir pool</button>
+                  <button class="menu-item menu-item--danger" type="button" role="menuitem" (click)="deletePool(pool)">
+                    <sid3-icon name="trash" />Excluir pool
+                  </button>
                 </sid3-menu>
               </div>
             </header>
@@ -66,6 +78,20 @@ const STRATEGY_LABELS: Record<PoolRoutingStrategy, string> = {
                       <span class="row-item__meta truncate">{{ member.providerAccountEmail ?? '—' }}</span>
                     </div>
                     <div class="row-item__aside">
+                      @if (pool.strategy === 'WEIGHTED') {
+                        <label class="cluster text-xs muted" style="gap: 4px">
+                          <span>Peso</span>
+                          <input
+                            class="input input--sm mono"
+                            style="width: 68px"
+                            type="number"
+                            min="1"
+                            max="100"
+                            [value]="member.weight"
+                            (change)="changeWeight(pool, member.id, $any($event.target).value)"
+                          />
+                        </label>
+                      }
                       <span [class]="'chip chip--' + statusTone(member.connectionStatus)">{{ statusLabel(member.connectionStatus) }}</span>
                       <button
                         class="btn btn--ghost btn--icon btn--sm"
@@ -162,6 +188,19 @@ export class PoolsSectionComponent {
       () => this.form.reset({ name: '', strategy: 'ROUND_ROBIN' }),
       () => this.isSubmitting.set(false)
     );
+  }
+
+  changeStrategy(pool: StoragePool, strategy: string): void {
+    if (strategy === pool.strategy) return;
+    this.execute(
+      this.storagePoolsService.updatePool(pool.id, { strategy: strategy as PoolRoutingStrategy }),
+      `Estratégia de "${pool.name}" atualizada.`
+    );
+  }
+
+  changeWeight(pool: StoragePool, memberId: string, rawWeight: string): void {
+    const weight = Math.max(1, Math.min(100, Math.round(Number(rawWeight) || 1)));
+    this.execute(this.storagePoolsService.updateMember(pool.id, memberId, { weight }), `Peso atualizado para ${weight}.`);
   }
 
   async deletePool(pool: StoragePool): Promise<void> {

@@ -895,6 +895,62 @@ describe(ObjectsService.name, () => {
       await expect(service.signDownloadUrl(apiKey, bucketId, 'missing-obj')).rejects.toBeInstanceOf(NotFoundException);
     });
   });
+
+  describe('horizon filters, connection info, and batchDeleteObjects', () => {
+    it('filters by query and contentType and includes resolved connection info when requested', async () => {
+      prisma.storageObject.findMany.mockResolvedValue([
+        {
+          ...persistedObject({ id: 'img-1', key: 'fotos/sol.png' }),
+          resolvedIntegration: {
+            id: integrationId,
+            displayName: 'Drive Principal',
+            providerAccountEmail: 'owner@example.com'
+          }
+        }
+      ]);
+
+      const result = await service.listObjects(
+        apiKey,
+        bucketId,
+        { q: 'sol', contentType: 'image/', delimiter: '/' },
+        { includeDownloadUrls: true, includeConnectionInfo: true }
+      );
+
+      expect(prisma.storageObject.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            contentType: { startsWith: 'image/' },
+            OR: expect.any(Array)
+          })
+        })
+      );
+      expect(result.items[0]).toMatchObject({
+        id: 'img-1',
+        resolvedConnectionId: integrationId,
+        resolvedConnectionName: 'Drive Principal',
+        resolvedConnectionEmail: 'owner@example.com'
+      });
+    });
+
+    it('deletes multiple objects and reports partial failures cleanly', async () => {
+      prisma.storageObject.findFirst
+        .mockResolvedValueOnce({
+          provider: Provider.GOOGLE_DRIVE,
+          providerFileId: 'pf-1',
+          resolvedIntegrationId: null,
+          status: StorageObjectStatus.AVAILABLE
+        })
+        .mockResolvedValueOnce(null);
+      prisma.storageObject.update.mockResolvedValue({ id: 'obj-1' });
+      provider.deleteObject.mockResolvedValue(undefined);
+
+      const res = await service.batchDeleteObjects(apiKey, bucketId, ['obj-1', 'obj-missing']);
+
+      expect(res.deletedIds).toEqual(['obj-1']);
+      expect(res.failed).toHaveLength(1);
+      expect(res.failed[0]!.id).toBe('obj-missing');
+    });
+  });
 });
 
 function persistedObject(overrides: Partial<{ id: string; key: string; providerFileId: string }>) {
