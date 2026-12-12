@@ -5,6 +5,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { finalize } from 'rxjs';
 import { toApiErrorDetails, toApiErrorMessage } from '../../core/api/api-error';
+import { SID3_API_BASE_URL } from '../../core/api/api.config';
 import { NotificationService } from '../../core/notifications/notification.service';
 import { ProjectContextService } from '../../core/project-context/project-context.service';
 import { ConfirmService } from '../../shared/ui/confirm.service';
@@ -19,7 +20,7 @@ import { NoProjectStateComponent } from '../../shared/ui/no-project-state.compon
 import { PageHeaderComponent } from '../../shared/ui/page-header.component';
 import { SkeletonComponent } from '../../shared/ui/skeleton.component';
 import { matchesQuery, TableSort } from '../../shared/ui/table-sort';
-import { ApiKey } from './api-key.models';
+import { ApiKey, ApiKeyCreated } from './api-key.models';
 import { ApiKeysService } from './api-keys.service';
 
 type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
@@ -158,7 +159,12 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
                   <tr>
                     <td class="cell-primary">
                       <div class="cell-main">
-                        <strong>{{ apiKey.name }}</strong>
+                        <strong>
+                          {{ apiKey.name }}
+                          @if (apiKey.s3Enabled) {
+                            <span class="chip chip--neutral" title="Também aceita como credencial S3">S3</span>
+                          }
+                        </strong>
                         <span class="text-xs muted">Criada em {{ apiKey.createdAt | date: 'dd/MM/yyyy' }}</span>
                       </div>
                     </td>
@@ -220,21 +226,50 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
           <div class="callout callout--warn" role="alert">
             <sid3-icon name="alert" />
             <span class="callout__text">
-              Por segurança, o SID3 armazena apenas o hash SHA-256 desta chave. Este segredo não poderá ser exibido novamente após fechar esta janela.
+              @if (createdKey()?.s3Enabled) {
+                Este segredo não poderá ser exibido novamente após fechar esta janela. Como a chave tem acesso S3, o SID3 guarda
+                além do hash uma cópia cifrada (AES-256-GCM), necessária para conferir as assinaturas S3.
+              } @else {
+                Por segurança, o SID3 armazena apenas o hash SHA-256 desta chave. Este segredo não poderá ser exibido novamente após fechar esta janela.
+              }
             </span>
           </div>
           <div class="field">
             <span class="field__label">Segredo {{ mode === 'renew' ? 'regenerado' : 'gerado' }}</span>
             <div class="input-group">
               <input class="input mono" readonly [value]="secret" aria-label="Segredo da chave" (focus)="$any($event.target).select()" />
-              <button class="btn" type="button" data-autofocus (click)="copySecret()">
-                <sid3-icon [name]="copied() ? 'check' : 'copy'" />{{ copied() ? 'Copiado' : 'Copiar' }}
+              <button class="btn" type="button" data-autofocus (click)="copy(secret, 'secret')">
+                <sid3-icon [name]="copied() === 'secret' ? 'check' : 'copy'" />{{ copied() === 'secret' ? 'Copiado' : 'Copiar' }}
               </button>
             </div>
             <span class="field__hint">
               Envie no cabeçalho HTTP <code class="code-inline">X-SID3-API-Key</code>.
+              @if (createdKey()?.s3Enabled) {
+                Na interface S3, este mesmo valor é o Secret Access Key.
+              }
             </span>
           </div>
+          @if (createdKey()?.s3Enabled) {
+            <div class="field">
+              <span class="field__label">Acesso S3 (rclone, Dokploy, SDKs AWS)</span>
+              <div class="input-group">
+                <input class="input mono" readonly [value]="s3Endpoint" aria-label="Endpoint S3" (focus)="$any($event.target).select()" />
+                <button class="btn" type="button" (click)="copy(s3Endpoint, 'endpoint')">
+                  <sid3-icon [name]="copied() === 'endpoint' ? 'check' : 'copy'" />Endpoint
+                </button>
+              </div>
+              <div class="input-group">
+                <input class="input mono" readonly [value]="createdKey()?.prefix ?? ''" aria-label="Access Key ID" (focus)="$any($event.target).select()" />
+                <button class="btn" type="button" (click)="copy(createdKey()?.prefix ?? '', 'access')">
+                  <sid3-icon [name]="copied() === 'access' ? 'check' : 'copy'" />Access Key ID
+                </button>
+              </div>
+              <span class="field__hint">
+                Secret Access Key: o segredo acima. Região: <code class="code-inline">us-east-1</code>. Provider:
+                <code class="code-inline">Other</code>, com path-style. O bucket S3 é o nome de um bucket deste projeto.
+              </span>
+            </div>
+          }
         } @else {
           <form id="api-key-form" class="field" [formGroup]="form" (ngSubmit)="createApiKey()">
             <label class="field__label" for="api-key-name">
@@ -255,6 +290,13 @@ type ApiKeySortKey = 'name' | 'lastUsedAt' | 'createdAt';
               [messages]="{ required: 'Dê um nome para identificar a chave.', minlength: 'Use pelo menos 2 caracteres.' }"
             />
             <span class="field__hint" id="api-key-name-hint">Ajuda a identificar qual sistema utiliza esta credencial nos logs de auditoria.</span>
+            <label class="check" style="margin-top: var(--space-3)">
+              <input type="checkbox" formControlName="s3Enabled" aria-describedby="api-key-s3-hint" />
+              Permitir acesso S3 (rclone, Dokploy, SDKs AWS)
+            </label>
+            <span class="field__hint" id="api-key-s3-hint">
+              A assinatura S3 exige que o SID3 guarde uma cópia cifrada do segredo. Deixe desmarcado se a chave só usa a API REST.
+            </span>
           </form>
         }
         <footer modal-footer class="modal__footer">
@@ -285,13 +327,15 @@ export class ApiKeysPageComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly notifications = inject(NotificationService);
   private readonly confirm = inject(ConfirmService);
+  protected readonly s3Endpoint = `${new URL(inject(SID3_API_BASE_URL)).origin}/s3`;
 
   protected readonly projects = this.projectContext.projects;
   protected readonly apiKeys = signal<ApiKey[]>([]);
   protected readonly selectedProjectId = computed(() => this.projectContext.currentProjectId() ?? '');
   protected readonly selectedProject = computed(() => this.projects().find((project) => project.id === this.selectedProjectId()));
   protected readonly createdSecret = signal<string | null>(null);
-  protected readonly copied = signal(false);
+  protected readonly createdKey = signal<ApiKeyCreated['apiKey'] | null>(null);
+  protected readonly copied = signal<'secret' | 'endpoint' | 'access' | null>(null);
   protected readonly isLoading = signal(true);
   protected readonly isSubmitting = signal(false);
   protected readonly loadError = signal<{ message: string; details: string | null } | null>(null);
@@ -301,7 +345,8 @@ export class ApiKeysPageComponent {
   protected readonly sort = new TableSort<ApiKeySortKey>('name');
   protected readonly plural = plural;
   protected readonly form = this.formBuilder.nonNullable.group({
-    name: ['', [Validators.required, Validators.minLength(2)]]
+    name: ['', [Validators.required, Validators.minLength(2)]],
+    s3Enabled: [false]
   });
 
   protected readonly activeCount = computed(() => this.apiKeys().filter((apiKey) => !apiKey.revokedAt).length);
@@ -338,7 +383,7 @@ export class ApiKeysPageComponent {
   openCreate(): void {
     this.form.reset();
     this.createdSecret.set(null);
-    this.copied.set(false);
+    this.copied.set(null);
     this.dialog.set('create');
   }
 
@@ -346,6 +391,7 @@ export class ApiKeysPageComponent {
     if (this.isSubmitting()) return;
     this.dialog.set(null);
     this.createdSecret.set(null);
+    this.createdKey.set(null);
   }
 
   reload(): void {
@@ -353,13 +399,17 @@ export class ApiKeysPageComponent {
     if (projectId) this.loadApiKeys(projectId);
   }
 
-  copySecret(): void {
-    const secret = this.createdSecret();
-    if (!secret) return;
-    void navigator.clipboard.writeText(secret).then(() => {
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 2000);
+  copy(value: string, what: 'secret' | 'endpoint' | 'access'): void {
+    if (!value) return;
+    void navigator.clipboard.writeText(value).then(() => {
+      this.copied.set(what);
+      setTimeout(() => this.copied.set(null), 2000);
     });
+  }
+
+  private showCreated(created: ApiKeyCreated): void {
+    this.createdKey.set(created.apiKey);
+    this.createdSecret.set(created.secret);
   }
 
   createApiKey(): void {
@@ -371,7 +421,7 @@ export class ApiKeysPageComponent {
     if (!projectId || this.isSubmitting()) return;
 
     this.createdSecret.set(null);
-    this.copied.set(false);
+    this.copied.set(null);
     this.isSubmitting.set(true);
     this.apiKeysService
       .createApiKey(projectId, this.form.getRawValue())
@@ -379,7 +429,7 @@ export class ApiKeysPageComponent {
       .subscribe({
         next: (created) => {
           this.apiKeys.update((apiKeys) => [...apiKeys, created.apiKey]);
-          this.createdSecret.set(created.secret);
+          this.showCreated(created);
           this.form.reset();
           this.notifications.success(`Chave "${created.apiKey.name}" gerada.`);
         },
@@ -400,12 +450,12 @@ export class ApiKeysPageComponent {
     if (!confirmed) return;
 
     this.createdSecret.set(null);
-    this.copied.set(false);
+    this.copied.set(null);
 
     this.apiKeysService.regenerateApiKey(projectId, apiKey.id).subscribe({
       next: (created) => {
         this.apiKeys.update((keys) => keys.map((k) => (k.id === apiKey.id ? created.apiKey : k)));
-        this.createdSecret.set(created.secret);
+        this.showCreated(created);
         this.dialog.set('renew');
       },
       error: (error: unknown) => this.notifications.error(toApiErrorMessage(error))

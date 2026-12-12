@@ -1,3 +1,4 @@
+import { TokenEncryptionService } from '../../common/security/token-encryption.service';
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiKeySecretService } from './api-key-secret.service';
@@ -58,7 +59,11 @@ describe(ApiKeysService.name, () => {
       apiKey: apiKeyDelegate
     } as unknown as PrismaService;
 
-    service = new ApiKeysService(prisma, apiKeySecretService as unknown as ApiKeySecretService);
+    service = new ApiKeysService(
+      prisma,
+      apiKeySecretService as unknown as ApiKeySecretService,
+      { encrypt: (value: string) => `enc:${value}` } as unknown as TokenEncryptionService
+    );
   });
 
   it('creates an API key for an owned project and returns the secret once', async () => {
@@ -77,7 +82,9 @@ describe(ApiKeysService.name, () => {
         projectId,
         name: 'Production integration',
         prefix: '4f6a8c2b9e10',
-        secretHash: 'hashed-secret'
+        secretHash: 'hashed-secret',
+        s3Enabled: false,
+        encryptedSecret: null
       },
       select: expect.any(Object)
     });
@@ -92,6 +99,20 @@ describe(ApiKeysService.name, () => {
       },
       secret: 'test-secret'
     });
+  });
+
+  it('stores an encrypted copy of the secret only for S3-enabled keys', async () => {
+    projectDelegate.findFirst.mockResolvedValue({ id: projectId });
+    apiKeyDelegate.create.mockResolvedValue({ ...persistedApiKey, s3Enabled: true });
+
+    const response = await service.createApiKey(ownerUserId, projectId, { name: 'Backups', s3Enabled: true });
+
+    expect(apiKeyDelegate.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ s3Enabled: true, encryptedSecret: 'enc:test-secret' })
+      })
+    );
+    expect(response.apiKey.s3Enabled).toBe(true);
   });
 
   it('lists API keys for an owned project without secrets', async () => {
@@ -125,7 +146,7 @@ describe(ApiKeysService.name, () => {
 
     expect(apiKeyDelegate.update).toHaveBeenCalledWith({
       where: { id: apiKeyId },
-      data: { revokedAt: expect.any(Date) },
+      data: { revokedAt: expect.any(Date), encryptedSecret: null },
       select: { id: true }
     });
   });
