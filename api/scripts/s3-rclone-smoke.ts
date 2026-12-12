@@ -85,6 +85,7 @@ async function main(): Promise<void> {
     s3Gateway.handle(request, response).catch(next);
   });
   app.setGlobalPrefix('api/v1');
+  app.enableCors();
   installFakeDrive(app.get(GoogleDriveStorageProvider));
 
   const prisma = app.get(PrismaService);
