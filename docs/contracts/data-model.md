@@ -45,6 +45,8 @@ available inside a project; the same connection can be linked to N projects (ADR
 - `name`: required
 - `prefix`: unique public lookup prefix
 - `secret_hash`: required
+- `s3_enabled`: boolean, default false — key also accepted by the S3-compatible interface (Access Key ID = prefix)
+- `encrypted_secret`: optional — AES-256-GCM copy of the secret, only for S3-enabled keys (SigV4 needs the plaintext secret); cleared on revoke
 - `last_used_at`: optional
 - `revoked_at`: optional
 - `created_at`, `updated_at`
@@ -167,9 +169,28 @@ Cache mapping a bucket to its corresponding Google Drive folder on each drive in
 - `content_type`: required
 - `size_bytes`: integer
 - `checksum_sha256`: optional
+- `etag`: optional — S3 ETag without quotes (MD5, or `md5-N` for multipart); set by the S3 interface
+- `user_metadata`: optional JSON — `x-amz-meta-*` headers sent through the S3 interface
 - `status`: `PENDING`, `AVAILABLE`, `DELETING`, `DELETED`, `FAILED`
 - `deleted_at`: optional
 - `created_at`, `updated_at`
+
+### S3MultipartUpload
+
+- `id`: UUID primary key (the S3 `UploadId`)
+- `project_id`: FK -> Project
+- `bucket_id`: FK -> Bucket
+- `api_key_id`: optional
+- `key`, `content_type`: required
+- `user_metadata`: optional JSON
+- `created_at` — uploads older than `SID3_S3_MULTIPART_TTL_HOURS` are discarded
+
+### S3MultipartPart
+
+- `upload_id`: FK -> S3MultipartUpload (cascade)
+- `part_number`: 1–10000; primary key with `upload_id`
+- `size_bytes`, `etag` (MD5 of the part)
+- Part bytes live on disk (`SID3_S3_SPOOL_DIR`), not in the database
 
 ### OperationLog
 

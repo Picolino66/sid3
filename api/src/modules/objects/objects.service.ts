@@ -33,6 +33,31 @@ export type ObjectAccessContext = {
   userId?: string | null;
 };
 
+/** Objeto visto pela interface S3 (endereçado por chave). */
+export type KeyedObjectSummary = {
+  id: string;
+  key: string;
+  sizeBytes: bigint;
+  etag: string | null;
+  checksumSha256: string | null;
+  contentType: string;
+  userMetadata: Prisma.JsonValue | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type StoreObjectInput = {
+  key: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  /** Chamada de novo a cada tentativa de envio ao Drive. */
+  createReadStream: () => Readable;
+  checksumSha256: string | null;
+  etag: string;
+  userMetadata: Record<string, string> | null;
+};
+
 type ListObjectsQuery = {
   prefix?: string;
   limit?: string;
@@ -467,6 +492,244 @@ export class ObjectsService {
     }
 
     return { deletedIds, failed };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Operações por chave, usadas pela interface compatível com S3 (módulo s3). A API REST continua
+  // endereçando objetos por ID; aqui a chave é a identidade e um PUT na mesma chave substitui o anterior.
+  // ---------------------------------------------------------------------------------------------
+
+  async findBucketByName(projectId: string, name: string): Promise<{ id: string; name: string; createdAt: Date } | null> {
+    return this.prisma.bucket.findFirst({
+      where: { projectId, name },
+      select: { id: true, name: true, createdAt: true }
+    });
+  }
+
+  async listProjectBuckets(projectId: string): Promise<{ id: string; name: string; createdAt: Date }[]> {
+    return this.prisma.bucket.findMany({
+      where: { projectId },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, createdAt: true }
+    });
+  }
+
+  /** Versão disponível mais recente da chave (durante uma substituição podem existir duas por instantes). */
+  async findAvailableObjectByKey(projectId: string, bucketId: string, key: string): Promise<KeyedObjectSummary | null> {
+    return this.prisma.storageObject.findFirst({
+      where: { projectId, bucketId, key, deletedAt: null, status: StorageObjectStatus.AVAILABLE },
+      orderBy: { createdAt: 'desc' },
+      select: this.keyedObjectSelect()
+    });
+  }
+
+  /**
+   * Página de objetos disponíveis em ordem binária de chave (a ordem do S3), uma linha por chave.
+   * `startAfter` é exclusivo.
+   */
+  async listAvailableObjectsByKey(
+    projectId: string,
+    bucketId: string,
+    options: { prefix: string; startAfter: string | null; limit: number }
+  ): Promise<KeyedObjectSummary[]> {
+    const { prefix, startAfter, limit } = options;
+    const rows = await this.prisma.$queryRaw<
+      {
+        id: string;
+        key: string;
+        size_bytes: bigint;
+        etag: string | null;
+        checksum_sha256: string | null;
+        content_type: string;
+        user_metadata: Prisma.JsonValue | null;
+        created_at: Date;
+        updated_at: Date;
+      }[]
+    >(Prisma.sql`
+      SELECT DISTINCT ON (key COLLATE "C")
+        id, key, size_bytes, etag, checksum_sha256, content_type, user_metadata, created_at, updated_at
+      FROM storage_objects
+      WHERE project_id = ${projectId}::uuid
+        AND bucket_id = ${bucketId}::uuid
+        AND deleted_at IS NULL
+        AND status = 'AVAILABLE'
+        AND left(key, ${prefix.length}::int) = ${prefix}
+        ${startAfter !== null ? Prisma.sql`AND key COLLATE "C" > ${startAfter}` : Prisma.empty}
+      ORDER BY key COLLATE "C", created_at DESC
+      LIMIT ${limit}::int
+    `);
+
+    return rows.map((row) => ({
+      id: row.id,
+      key: row.key,
+      sizeBytes: BigInt(row.size_bytes),
+      etag: row.etag,
+      checksumSha256: row.checksum_sha256,
+      contentType: row.content_type,
+      userMetadata: row.user_metadata,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+  }
+
+  /** Abre o conteúdo de um objeto; `range` é o header HTTP Range repassado ao Drive. */
+  async openObjectContent(
+    access: ObjectAccessContext,
+    bucketId: string,
+    object: KeyedObjectSummary,
+    range?: string
+  ): Promise<{ stream: Readable; partial?: { contentRange: string; contentLength: number | null } }> {
+    const bucket = await this.getAuthorizedBucket(access.projectId, bucketId);
+    const stored = await this.getAvailableObject(access.projectId, bucketId, object.id);
+    const credentials = await this.resolveIntegrationForAccess(stored.resolvedIntegrationId, bucket);
+    const driveProvider = this.storageProviderRegistry.getProvider(stored.provider) as GoogleDriveStorageProvider;
+    const content = await this.withHealthReport(credentials.integrationId, () =>
+      driveProvider.downloadDriveFile(
+        credentials,
+        {
+          providerFileId: stored.providerFileId,
+          name: object.key,
+          mimeType: object.contentType,
+          sizeBytes: Number(object.sizeBytes)
+        },
+        range ? { range } : {}
+      )
+    );
+
+    await this.logOperation(access, bucketId, object.id, OperationType.DOWNLOAD, OperationStatus.SUCCESS);
+    return { stream: content.stream, ...(content.partial ? { partial: content.partial } : {}) };
+  }
+
+  /**
+   * Grava um objeto a partir de uma fonte já em disco e, depois do sucesso, remove as versões anteriores
+   * da mesma chave (semântica de sobrescrita do S3). Se o envio falhar, a versão anterior continua valendo.
+   */
+  async storeObjectFromSource(access: ObjectAccessContext, bucketId: string, input: StoreObjectInput): Promise<KeyedObjectSummary> {
+    const bucket = await this.getAuthorizedBucket(access.projectId, bucketId);
+    const credentials = await this.resolveIntegrationForUpload(bucket);
+    const parentFolderId = await this.withHealthReport(credentials.integrationId, () =>
+      this.resolveBucketFolderOnDrive(bucket, credentials.integrationId, credentials)
+    );
+
+    const pending = await this.prisma.storageObject.create({
+      data: {
+        projectId: access.projectId,
+        bucketId,
+        ownerUserId: access.userId ?? (await this.getProjectOwnerId(access.projectId)),
+        resolvedIntegrationId: credentials.integrationId,
+        key: input.key,
+        provider: credentials.provider,
+        fileName: input.fileName,
+        contentType: input.contentType,
+        sizeBytes: BigInt(input.sizeBytes),
+        checksumSha256: input.checksumSha256,
+        etag: input.etag,
+        userMetadata: input.userMetadata ?? Prisma.DbNull,
+        status: StorageObjectStatus.PENDING
+      },
+      select: { id: true }
+    });
+
+    const provider = this.storageProviderRegistry.getProvider(credentials.provider);
+    let stored: KeyedObjectSummary;
+    try {
+      const upload = await provider.uploadObject({
+        integration: credentials,
+        fileName: input.fileName,
+        contentType: input.contentType,
+        createReadStream: input.createReadStream,
+        sizeBytes: input.sizeBytes,
+        parentFolderId
+      });
+
+      stored = await this.prisma.storageObject.update({
+        where: { id: pending.id },
+        data: { providerFileId: upload.providerFileId, status: StorageObjectStatus.AVAILABLE },
+        select: this.keyedObjectSelect()
+      });
+    } catch (error) {
+      const errorCode = this.extractErrorCode(error);
+      await this.connectionHealth?.reportFailure(credentials.integrationId, error);
+      this.logger.error(
+        `Keyed upload failed for bucket=${bucketId} object=${pending.id} errorCode=${errorCode}`,
+        error instanceof Error ? error.stack : String(error)
+      );
+      await this.prisma.storageObject.update({
+        where: { id: pending.id },
+        data: { status: StorageObjectStatus.FAILED },
+        select: { id: true }
+      });
+      await this.logOperation(access, bucketId, pending.id, OperationType.UPLOAD, OperationStatus.FAILED, credentials.provider, errorCode);
+      throw error;
+    }
+
+    await this.logOperation(access, bucketId, stored.id, OperationType.UPLOAD, OperationStatus.SUCCESS, credentials.provider);
+    await this.removeOtherVersions(access, bucketId, input.key, stored.id);
+    return stored;
+  }
+
+  async recordListOperation(access: ObjectAccessContext, bucketId: string): Promise<void> {
+    await this.logOperation(access, bucketId, null, OperationType.LIST, OperationStatus.SUCCESS);
+  }
+
+  /** Remove todas as versões da chave. Chave inexistente não é erro (DeleteObject do S3 é idempotente). */
+  async deleteObjectsByKey(access: ObjectAccessContext, bucketId: string, key: string): Promise<void> {
+    await this.getAuthorizedBucket(access.projectId, bucketId);
+    await this.removeOtherVersions(access, bucketId, key, null);
+  }
+
+  private async removeOtherVersions(
+    access: ObjectAccessContext,
+    bucketId: string,
+    key: string,
+    keepObjectId: string | null
+  ): Promise<void> {
+    const versions = await this.prisma.storageObject.findMany({
+      where: {
+        projectId: access.projectId,
+        bucketId,
+        key,
+        deletedAt: null,
+        status: { in: [StorageObjectStatus.AVAILABLE, StorageObjectStatus.FAILED, StorageObjectStatus.DELETING] },
+        ...(keepObjectId ? { id: { not: keepObjectId } } : {})
+      },
+      select: { id: true, providerFileId: true }
+    });
+
+    for (const version of versions) {
+      if (version.providerFileId) {
+        try {
+          await this.deleteObject(access, bucketId, version.id);
+          continue;
+        } catch (error) {
+          this.logger.warn(
+            `Could not delete previous version on Drive; hiding it anyway bucket=${bucketId} object=${version.id}: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+
+      await this.prisma.storageObject.update({
+        where: { id: version.id },
+        data: { status: StorageObjectStatus.DELETED, deletedAt: new Date() },
+        select: { id: true }
+      });
+    }
+  }
+
+  private keyedObjectSelect() {
+    return {
+      id: true,
+      key: true,
+      sizeBytes: true,
+      etag: true,
+      checksumSha256: true,
+      contentType: true,
+      userMetadata: true,
+      createdAt: true,
+      updatedAt: true
+    } satisfies Prisma.StorageObjectSelect;
   }
 
   private async getAuthorizedBucket(projectId: string, bucketId: string): Promise<BucketWithIntegration> {

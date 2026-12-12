@@ -1914,6 +1914,12 @@ components:
         name:
           type: string
           minLength: 2
+        s3Enabled:
+          type: boolean
+          default: false
+          description: >-
+            Also accept the key on the S3-compatible interface (/s3, outside /api/v1). Access Key ID = prefix,
+            Secret Access Key = the full key. SID3 then stores an encrypted copy of the secret.
     ApiKey:
       type: object
       required: [id, name, prefix, createdAt]
@@ -1925,6 +1931,8 @@ components:
           type: string
         prefix:
           type: string
+        s3Enabled:
+          type: boolean
         lastUsedAt:
           type: string
           format: date-time

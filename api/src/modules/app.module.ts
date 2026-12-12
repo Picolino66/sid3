@@ -11,6 +11,7 @@ import { ObjectsModule } from './objects/objects.module';
 import { OperationLogsModule } from './operation-logs/operation-logs.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProjectsModule } from './projects/projects.module';
+import { S3Module } from './s3/s3.module';
 import { SearchModule } from './search/search.module';
 import { ShareLinksModule } from './share-links/share-links.module';
 import { StorageProvidersModule } from './storage-providers/storage-providers.module';
@@ -39,6 +40,7 @@ import { validateUploadEnvironment } from '../config/upload.config';
     ObjectsModule,
     OperationLogsModule,
     SearchModule,
+    S3Module,
     HealthModule
   ]
 })

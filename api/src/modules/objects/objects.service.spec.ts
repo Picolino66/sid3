@@ -951,6 +951,166 @@ describe(ObjectsService.name, () => {
       expect(res.failed[0]!.id).toBe('obj-missing');
     });
   });
+
+  describe('keyed operations (S3 interface)', () => {
+    const access = { projectId: apiKey.projectId, apiKeyId: apiKey.apiKeyId, userId: null };
+    const keyed = {
+      id: 'new-object-id',
+      key: 'backups/db.sql.gz',
+      sizeBytes: BigInt(5),
+      etag: 'md5hex',
+      checksumSha256: 'sha',
+      contentType: 'application/gzip',
+      userMetadata: { mtime: '1' },
+      createdAt,
+      updatedAt: createdAt
+    };
+    const input = {
+      key: 'backups/db.sql.gz',
+      fileName: 'db.sql.gz',
+      contentType: 'application/gzip',
+      sizeBytes: 5,
+      createReadStream: () => Readable.from([Buffer.from('hello')]),
+      checksumSha256: 'sha',
+      etag: 'md5hex',
+      userMetadata: { mtime: '1' }
+    };
+
+    it('stores from a source, then removes older versions of the same key', async () => {
+      prisma.storageObject.create.mockResolvedValue({ id: 'new-object-id' });
+      provider.uploadObject.mockResolvedValue({ providerFileId: 'drive-file', fileName: 'db.sql.gz', contentType: 'application/gzip', sizeBytes: 5 });
+      prisma.storageObject.update.mockResolvedValue(keyed);
+      prisma.storageObject.findMany.mockResolvedValue([
+        { id: 'old-object-id', providerFileId: 'old-drive-file' },
+        { id: 'failed-object-id', providerFileId: null }
+      ]);
+      prisma.storageObject.findFirst.mockResolvedValue({
+        provider: Provider.GOOGLE_DRIVE,
+        providerFileId: 'old-drive-file',
+        resolvedIntegrationId: null,
+        status: StorageObjectStatus.AVAILABLE
+      });
+
+      const stored = await service.storeObjectFromSource(access, bucketId, input);
+
+      expect(stored).toBe(keyed);
+      expect(prisma.storageObject.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ key: input.key, etag: 'md5hex', userMetadata: { mtime: '1' }, status: StorageObjectStatus.PENDING })
+        })
+      );
+      expect(provider.uploadObject).toHaveBeenCalledWith(expect.objectContaining({ parentFolderId: 'drive-folder-id', sizeBytes: 5 }));
+      expect(prisma.storageObject.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ key: input.key, id: { not: 'new-object-id' } }) })
+      );
+      expect(provider.deleteObject).toHaveBeenCalledWith(expect.objectContaining({ providerFileId: 'old-drive-file' }));
+      expect(prisma.storageObject.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'failed-object-id' }, data: expect.objectContaining({ status: StorageObjectStatus.DELETED }) })
+      );
+    });
+
+    it('hides an old version even when deleting it on Drive fails', async () => {
+      prisma.storageObject.findMany.mockResolvedValue([{ id: 'old-object-id', providerFileId: 'old-drive-file' }]);
+      prisma.storageObject.findFirst.mockResolvedValue({
+        provider: Provider.GOOGLE_DRIVE,
+        providerFileId: 'old-drive-file',
+        resolvedIntegrationId: null,
+        status: StorageObjectStatus.AVAILABLE
+      });
+      provider.deleteObject.mockRejectedValue(new BadGatewayException('drive down'));
+
+      await service.deleteObjectsByKey(access, bucketId, input.key);
+
+      expect(prisma.storageObject.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { id: 'old-object-id' }, data: expect.objectContaining({ status: StorageObjectStatus.DELETED }) })
+      );
+    });
+
+    it('marks the new version failed and keeps older ones when the Drive upload fails', async () => {
+      prisma.storageObject.create.mockResolvedValue({ id: 'new-object-id' });
+      provider.uploadObject.mockRejectedValue(new BadGatewayException('quota'));
+
+      await expect(service.storeObjectFromSource(access, bucketId, { ...input, userMetadata: null })).rejects.toThrow(BadGatewayException);
+
+      expect(prisma.storageObject.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'new-object-id' }, data: { status: StorageObjectStatus.FAILED } })
+      );
+      expect(prisma.storageObject.findMany).not.toHaveBeenCalled();
+      expect(prisma.operationLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ operation: OperationType.UPLOAD, status: OperationStatus.FAILED }) })
+      );
+    });
+
+    it('finds buckets and the newest available version by key', async () => {
+      Object.assign(prisma.bucket, {
+        findMany: jest.fn().mockResolvedValue([{ id: bucketId, name: 'dokploy', createdAt }])
+      });
+      prisma.bucket.findFirst.mockResolvedValueOnce({ id: bucketId, name: 'dokploy', createdAt });
+      prisma.storageObject.findFirst.mockResolvedValue(keyed);
+
+      await expect(service.findBucketByName(apiKey.projectId, 'dokploy')).resolves.toEqual({ id: bucketId, name: 'dokploy', createdAt });
+      await expect(service.listProjectBuckets(apiKey.projectId)).resolves.toHaveLength(1);
+      await expect(service.findAvailableObjectByKey(apiKey.projectId, bucketId, keyed.key)).resolves.toBe(keyed);
+      expect(prisma.storageObject.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ key: keyed.key, status: StorageObjectStatus.AVAILABLE }), orderBy: { createdAt: 'desc' } })
+      );
+    });
+
+    it('lists available objects in binary key order and maps raw rows', async () => {
+      const queryRaw = jest.fn().mockResolvedValue([
+        {
+          id: 'a',
+          key: 'backups/a',
+          size_bytes: BigInt(3),
+          etag: null,
+          checksum_sha256: null,
+          content_type: 'text/plain',
+          user_metadata: null,
+          created_at: createdAt,
+          updated_at: createdAt
+        }
+      ]);
+      Object.assign(prisma, { $queryRaw: queryRaw });
+
+      const rows = await service.listAvailableObjectsByKey(apiKey.projectId, bucketId, { prefix: 'backups/', startAfter: 'backups/0', limit: 10 });
+      await service.listAvailableObjectsByKey(apiKey.projectId, bucketId, { prefix: '', startAfter: null, limit: 10 });
+
+      expect(rows).toEqual([expect.objectContaining({ id: 'a', key: 'backups/a', sizeBytes: BigInt(3), contentType: 'text/plain' })]);
+      expect((queryRaw.mock.calls[0]![0] as Prisma.Sql).sql).toContain('COLLATE "C"');
+      await service.recordListOperation(access, bucketId);
+      expect(prisma.operationLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ operation: OperationType.LIST }) })
+      );
+    });
+
+    it('opens object content with a byte range and logs the download', async () => {
+      const driveProvider = provider as unknown as Record<string, jest.Mock>;
+      driveProvider.downloadDriveFile = jest.fn().mockResolvedValue({
+        stream: Readable.from([Buffer.from('ell')]),
+        contentType: 'text/plain',
+        fileName: 'x',
+        sizeBytes: 5,
+        partial: { contentRange: 'bytes 1-3/5', contentLength: 3 }
+      });
+      prisma.storageObject.findFirst.mockResolvedValue({
+        provider: Provider.GOOGLE_DRIVE,
+        providerFileId: 'drive-file',
+        resolvedIntegrationId: null
+      });
+
+      const content = await service.openObjectContent(access, bucketId, keyed, 'bytes=1-3');
+
+      expect(content.partial).toEqual({ contentRange: 'bytes 1-3/5', contentLength: 3 });
+      expect(driveProvider.downloadDriveFile).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: Provider.GOOGLE_DRIVE }),
+        expect.objectContaining({ providerFileId: 'drive-file', sizeBytes: 5 }),
+        { range: 'bytes=1-3' }
+      );
+
+      driveProvider.downloadDriveFile.mockResolvedValueOnce({ stream: Readable.from([]), contentType: 'text/plain', fileName: 'x', sizeBytes: 5 });
+      await expect(service.openObjectContent(access, bucketId, keyed)).resolves.toEqual({ stream: expect.any(Readable) });
+    });
+  });
 });
 
 function persistedObject(overrides: Partial<{ id: string; key: string; providerFileId: string }>) {

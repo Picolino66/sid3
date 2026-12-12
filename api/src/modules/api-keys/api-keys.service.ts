@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { TokenEncryptionService } from '../../common/security/token-encryption.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiKeySecretService } from './api-key-secret.service';
 import { ApiKeyCreatedResponseDto } from './dto/api-key-created-response.dto';
@@ -10,6 +11,7 @@ type PersistedApiKey = {
   id: string;
   name: string;
   prefix: string;
+  s3Enabled: boolean;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
   createdAt: Date;
@@ -19,7 +21,8 @@ type PersistedApiKey = {
 export class ApiKeysService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly apiKeySecretService: ApiKeySecretService
+    private readonly apiKeySecretService: ApiKeySecretService,
+    private readonly tokenEncryptionService: TokenEncryptionService
   ) {}
 
   async listApiKeys(ownerUserId: string, projectId: string): Promise<ApiKeyResponseDto[]> {
@@ -42,12 +45,15 @@ export class ApiKeysService {
     await this.ensureProjectOwner(ownerUserId, projectId);
 
     const generatedApiKey = this.apiKeySecretService.generate();
+    const s3Enabled = request.s3Enabled === true;
     const apiKey = await this.prisma.apiKey.create({
       data: {
         projectId,
         name: request.name.trim(),
         prefix: generatedApiKey.prefix,
-        secretHash: generatedApiKey.secretHash
+        secretHash: generatedApiKey.secretHash,
+        s3Enabled,
+        encryptedSecret: s3Enabled ? this.tokenEncryptionService.encrypt(generatedApiKey.secret) : null
       },
       select: this.apiKeySelect()
     });
@@ -67,7 +73,7 @@ export class ApiKeysService {
 
     const apiKey = await this.prisma.apiKey.findFirst({
       where: { id: apiKeyId, projectId },
-      select: { id: true }
+      select: { id: true, s3Enabled: true }
     });
 
     if (!apiKey) {
@@ -77,7 +83,11 @@ export class ApiKeysService {
     const generated = this.apiKeySecretService.generate();
     const updated = await this.prisma.apiKey.update({
       where: { id: apiKeyId },
-      data: { prefix: generated.prefix, secretHash: generated.secretHash },
+      data: {
+        prefix: generated.prefix,
+        secretHash: generated.secretHash,
+        encryptedSecret: apiKey.s3Enabled ? this.tokenEncryptionService.encrypt(generated.secret) : null
+      },
       select: this.apiKeySelect()
     });
 
@@ -101,7 +111,7 @@ export class ApiKeysService {
 
     await this.prisma.apiKey.update({
       where: { id: apiKey.id },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), encryptedSecret: null },
       select: { id: true }
     });
   }
@@ -125,6 +135,7 @@ export class ApiKeysService {
       id: apiKey.id,
       name: apiKey.name,
       prefix: apiKey.prefix,
+      s3Enabled: apiKey.s3Enabled,
       lastUsedAt: apiKey.lastUsedAt?.toISOString() ?? null,
       revokedAt: apiKey.revokedAt?.toISOString() ?? null,
       createdAt: apiKey.createdAt.toISOString()
@@ -136,6 +147,7 @@ export class ApiKeysService {
       id: true,
       name: true,
       prefix: true,
+      s3Enabled: true,
       lastUsedAt: true,
       revokedAt: true,
       createdAt: true
