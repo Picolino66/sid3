@@ -5,8 +5,13 @@
 O SID3 responde em `https://<api>/s3` a um subconjunto da API do Amazon S3, em
 path-style (`/s3/<bucket>/<chave>`). Isso permite usar o SID3 como destino de
 ferramentas que só falam S3, como o rclone e os backups do Dokploy
-(S3 Destinations). Os arquivos continuam indo para `sid3/<bucket>` no Google
-Drive do bucket, aparecem no painel e entram nas estatísticas e nos logs.
+(S3 Destinations). Os arquivos vão para `sid3/<bucket>` no Google Drive do
+bucket, aparecem no painel e entram nas estatísticas e nos logs. O prefixo da
+chave vira subpastas no Drive: `bolao/production/db.sql.gz` fica em
+`sid3/<bucket>/bolao/production/db.sql.gz`. Chave sem `/` fica direto na pasta do
+bucket. Objetos gravados antes dessa regra (2026-12-14) continuam soltos na pasta
+do bucket; a chave e a listagem S3 não mudam. Só o caminho S3 faz isso: o upload
+pela API REST continua gravando na pasta do bucket.
 
 ## Localização no código
 
@@ -75,7 +80,9 @@ virtual-hosted style.
 1. Confere a assinatura do header Authorization com o segredo da chave.
 2. Lê o corpo (direto, ou decodificando `aws-chunked` e conferindo a assinatura de
    cada bloco), grava em disco e confere SHA-256, Content-MD5 e tamanho.
-3. Resolve a pasta `sid3/<bucket>` no Drive (direto ou via pool) e envia o arquivo.
+3. Resolve a pasta `sid3/<bucket>` no Drive (direto ou via pool) e, dentro dela, as
+   subpastas do prefixo da chave (criadas sob trava e guardadas em cache; a cada
+   envio uma consulta confirma que a pasta final não foi para a lixeira). Envia o arquivo.
 4. Marca o objeto como disponível, remove versões anteriores da chave e registra o log.
 
 ## Dokploy (S3 Destinations)

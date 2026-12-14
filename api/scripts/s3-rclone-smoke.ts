@@ -84,6 +84,14 @@ async function main(): Promise<void> {
   app.use(S3_BASE_PATH, (request: Request, response: Response, next: NextFunction) => {
     s3Gateway.handle(request, response).catch(next);
   });
+  // Caminho de cada arquivo no Drive falso (pastas incluídas), para conferir onde o upload foi parar.
+  app.use('/__fake-drive', (_request: Request, response: Response) => {
+    const pathOf = (id: string): string => {
+      const file = files.get(id);
+      return !file ? '' : file.parent && file.parent !== 'root' ? `${pathOf(file.parent)}/${file.name}` : file.name;
+    };
+    response.json([...files].filter(([, f]) => !f.folder).map(([id]) => pathOf(id)).sort());
+  });
   app.setGlobalPrefix('api/v1');
   app.enableCors();
   installFakeDrive(app.get(GoogleDriveStorageProvider));

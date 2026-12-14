@@ -1041,6 +1041,83 @@ describe(ObjectsService.name, () => {
       );
     });
 
+    describe('Drive subfolders from the key prefix', () => {
+      const storeWithKey = (key: string) =>
+        service.storeObjectFromSource(access, bucketId, { ...input, key, fileName: key.split('/').at(-1)! });
+
+      beforeEach(() => {
+        prisma.storageObject.create.mockResolvedValue({ id: 'new-object-id' });
+        provider.uploadObject.mockResolvedValue({ providerFileId: 'drive-file', fileName: 'db.sql.gz', contentType: 'application/gzip', sizeBytes: 5 });
+        prisma.storageObject.update.mockResolvedValue(keyed);
+        prisma.storageObject.findMany.mockResolvedValue([]);
+        provider.findOrCreateFolder.mockImplementation((name: string, _creds: unknown, parent?: string) =>
+          Promise.resolve(`${parent}>${name}`)
+        );
+      });
+
+      const uploadedParent = () => (provider.uploadObject.mock.calls.at(-1)![0] as { parentFolderId: string }).parentFolderId;
+
+      it('creates each level of the prefix inside the bucket folder and uploads into the deepest one', async () => {
+        await storeWithKey('bolao/production/db.sql.gz');
+
+        const bucketFolder = uploadedParent().replace(/>bolao>production$/, '');
+        expect(uploadedParent()).toBe(`${bucketFolder}>bolao>production`);
+        expect(provider.findOrCreateFolder).toHaveBeenCalledWith('bolao', expect.any(Object), bucketFolder);
+        expect(provider.findOrCreateFolder).toHaveBeenCalledWith('production', expect.any(Object), `${bucketFolder}>bolao`);
+        expect(provider.uploadObject).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'db.sql.gz' }));
+      });
+
+      it('keeps a key without "/" directly in the bucket folder', async () => {
+        await storeWithKey('db.sql.gz');
+
+        expect(provider.findOrCreateFolder).not.toHaveBeenCalledWith('db.sql.gz', expect.anything(), expect.anything());
+        expect(uploadedParent()).not.toContain('>db.sql.gz');
+      });
+
+      it('ignores empty segments such as a leading or doubled "/"', async () => {
+        await storeWithKey('/bolao//db.sql.gz');
+
+        expect(uploadedParent()).toMatch(/>bolao$/);
+        expect(provider.findOrCreateFolder).not.toHaveBeenCalledWith('', expect.anything(), expect.anything());
+      });
+
+      it('reuses the cached folder after checking it is still usable', async () => {
+        await storeWithKey('bolao/production/a.sql.gz');
+        const first = uploadedParent();
+        provider.findOrCreateFolder.mockClear();
+        provider.isFolderUsable.mockClear();
+
+        await storeWithKey('bolao/production/b.sql.gz');
+
+        expect(uploadedParent()).toBe(first);
+        expect(provider.isFolderUsable).toHaveBeenCalledWith(first, expect.any(Object));
+        expect(provider.findOrCreateFolder).not.toHaveBeenCalledWith('production', expect.anything(), expect.anything());
+      });
+
+      it('resolves the path again when the cached folder was trashed', async () => {
+        await storeWithKey('bolao/production/a.sql.gz');
+        const first = uploadedParent();
+        provider.isFolderUsable.mockImplementation((id: string) => Promise.resolve(id !== first));
+        provider.findOrCreateFolder.mockImplementation((name: string, _creds: unknown, parent?: string) =>
+          Promise.resolve(name === 'production' ? `${parent}>production-new` : `${parent}>${name}`)
+        );
+
+        await storeWithKey('bolao/production/b.sql.gz');
+
+        expect(uploadedParent()).toMatch(/>bolao>production-new$/);
+      });
+
+      it('resolves a shared level for simultaneous uploads with different prefixes', async () => {
+        await Promise.all([storeWithKey('bolao/production/a.sql.gz'), storeWithKey('bolao/hml/b.sql.gz')]);
+
+        const bolaoCalls = provider.findOrCreateFolder.mock.calls.filter(([name]) => name === 'bolao');
+        expect(bolaoCalls).toHaveLength(2);
+        const parents = provider.uploadObject.mock.calls.map(([arg]) => (arg as { parentFolderId: string }).parentFolderId);
+        expect(parents.some((p) => p.endsWith('>bolao>production'))).toBe(true);
+        expect(parents.some((p) => p.endsWith('>bolao>hml'))).toBe(true);
+      });
+    });
+
     it('finds buckets and the newest available version by key', async () => {
       Object.assign(prisma.bucket, {
         findMany: jest.fn().mockResolvedValue([{ id: bucketId, name: 'dokploy', createdAt }])
