@@ -131,9 +131,12 @@ type BucketWithIntegration = {
 @Injectable()
 export class ObjectsService {
   private static readonly SID3_ROOT_FOLDER_NAME = 'sid3';
+  private static readonly KEY_FOLDER_CACHE_LIMIT = 10_000;
   private readonly logger = new Logger(ObjectsService.name);
   /** Envios simultâneos esperam aqui em vez de cada um criar a sua pasta no Drive (pastas duplicadas). */
   private readonly folderLocks = new KeyedMutex();
+  /** Pasta do Drive de cada prefixo de chave já resolvido: `conexão:pastaDoBucket:a/b` -> id da pasta `b`. */
+  private readonly keyFolderCache = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -607,9 +610,10 @@ export class ObjectsService {
   async storeObjectFromSource(access: ObjectAccessContext, bucketId: string, input: StoreObjectInput): Promise<KeyedObjectSummary> {
     const bucket = await this.getAuthorizedBucket(access.projectId, bucketId);
     const credentials = await this.resolveIntegrationForUpload(bucket);
-    const parentFolderId = await this.withHealthReport(credentials.integrationId, () =>
-      this.resolveBucketFolderOnDrive(bucket, credentials.integrationId, credentials)
-    );
+    const parentFolderId = await this.withHealthReport(credentials.integrationId, async () => {
+      const bucketFolderId = await this.resolveBucketFolderOnDrive(bucket, credentials.integrationId, credentials);
+      return bucketFolderId ? this.resolveKeyFolderOnDrive(bucketFolderId, input.key, credentials.integrationId, credentials) : bucketFolderId;
+    });
 
     const pending = await this.prisma.storageObject.create({
       data: {
@@ -1164,6 +1168,50 @@ export class ObjectsService {
       },
       select: { id: true }
     });
+  }
+
+  /**
+   * Espelha no Drive o prefixo da chave S3: `bolao/production/db.sql.gz` vai para a subpasta
+   * `bolao/production` dentro da pasta do bucket, criando o que faltar. Chave sem `/` fica na pasta do bucket.
+   *
+   * O caminho resolvido fica em cache; a cada envio uma única consulta confirma que a pasta final ainda
+   * existe e não está na lixeira (o Drive marca como lixeira tudo o que está dentro de uma pasta apagada).
+   * Cada nível é criado sob trava, para envios simultâneos não criarem pastas repetidas.
+   */
+  private async resolveKeyFolderOnDrive(
+    bucketFolderId: string,
+    key: string,
+    integrationId: string,
+    credentials: StorageProviderIntegrationCredentials
+  ): Promise<string> {
+    const segments = key.split('/').filter(Boolean).slice(0, -1);
+    if (segments.length === 0) {
+      return bucketFolderId;
+    }
+
+    const driveProvider = this.storageProviderRegistry.getProvider(credentials.provider) as GoogleDriveStorageProvider;
+    const cacheKey = (depth: number) => `${integrationId}:${bucketFolderId}:${segments.slice(0, depth).join('/')}`;
+
+    const cached = this.keyFolderCache.get(cacheKey(segments.length));
+    if (cached && (await driveProvider.isFolderUsable(cached, credentials))) {
+      return cached;
+    }
+
+    let parentFolderId = bucketFolderId;
+    for (const [index, name] of segments.entries()) {
+      const levelKey = cacheKey(index + 1);
+      const parent = parentFolderId;
+      parentFolderId = await this.folderLocks.runExclusive(`key-folder:${levelKey}`, async () => {
+        const folderId = await driveProvider.findOrCreateFolder(name, credentials, parent);
+        if (this.keyFolderCache.size >= ObjectsService.KEY_FOLDER_CACHE_LIMIT) {
+          this.keyFolderCache.clear();
+        }
+        this.keyFolderCache.set(levelKey, folderId);
+        return folderId;
+      });
+    }
+
+    return parentFolderId;
   }
 
   /**
